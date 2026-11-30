@@ -340,6 +340,11 @@ jobs:
           &&
           cmake --install build/entservices-helpers
 
+      - name: List installed entservices-helpers files
+        run: |
+          echo "=== Files installed by entservices-helpers ==="
+          find "$GITHUB_WORKSPACE/install/usr" -type f
+
       - name: Build mocks
         run: >
           cmake
@@ -522,7 +527,9 @@ jobs:
       - name: Inspect returnResponse macro expansion
         run: |
           echo "=== Checking returnResponse macro ==="
-          grep -n -A15 -B10 "kykumar returning failure" /tmp/TextToSpeechJsonRpc.ii
+          grep -n -A100 -B5 "kykumar returning failure" /tmp/TextToSpeechJsonRpc.ii
+          echo "=== Checking returnResponse file presence ==="
+          grep -n -B5 -A15 "#define returnResponse" /tmp/TextToSpeechJsonRpc.ii
 
       - name: Build entservices-testframework
         run: >
