@@ -483,7 +483,7 @@ jobs:
           jq -r '.[] | select(.file | endswith("TextToSpeechJsonRpc.cpp")) | .command' \
             build/entservices-mediaanddrm/compile_commands.json
 
-      - name: Preprocess TextToSpeech.cpp
+      - name: Preprocess TextToSpeechJsonRpc.cpp
         run: |
           python3 - <<'PY'
           import json
@@ -496,7 +496,7 @@ jobs:
               commands = json.load(f)
 
           for entry in commands:
-              if entry["file"].endswith("/TextToSpeech.cpp"):
+              if entry["file"].endswith("/TextToSpeechJsonRpc.cpp"):
                   args = entry.get("arguments") or shlex.split(entry["command"])
 
                   # Remove the normal compilation output option
@@ -509,20 +509,20 @@ jobs:
                       args.remove("-c")
 
                   # Enable preprocessing and retain macro definitions
-                  args.extend(["-E", "-dD", "-o", "/tmp/TextToSpeech.ii"])
+                  args.extend(["-E", "-dD", "-o", "/tmp/TextToSpeechJsonRpc.ii"])
 
                   print("Running preprocessor for:", entry["file"])
                   subprocess.run(args, cwd=entry["directory"], check=True)
-                  print("Preprocessed file generated: /tmp/TextToSpeech.ii")
+                  print("Preprocessed file generated: /tmp/TextToSpeechJsonRpc.ii")
                   break
           else:
-              raise RuntimeError("TextToSpeech.cpp compile command not found")
+              raise RuntimeError("TextToSpeechJsonRpc.cpp compile command not found")
           PY
 
       - name: Inspect returnResponse macro expansion
         run: |
           echo "=== Checking returnResponse macro ==="
-          grep -n -A15 -B15 "kykumar returning failure" /tmp/TextToSpeech.ii
+          grep -n -A15 -B10 "kykumar returning failure" /tmp/TextToSpeechJsonRpc.ii
 
       - name: Build entservices-testframework
         run: >
