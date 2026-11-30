@@ -344,6 +344,7 @@ jobs:
         run: |
           echo "=== Files installed by entservices-helpers ==="
           find "$GITHUB_WORKSPACE/install/usr" -type f
+          cat /home/runner/work/entservices-mediaanddrm/entservices-mediaanddrm/install/usr/include/wpeframework/helpers/utils.h
 
       - name: Build mocks
         run: >
