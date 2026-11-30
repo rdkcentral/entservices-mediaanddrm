@@ -363,6 +363,7 @@ namespace Plugin {
             printf("kykumar lan validate failed\n");
         voices = (Core::Service<RPC::StringIterator>::Create<RPC::IStringIterator>(voice));
         logResponse(status);
+        printf("kykumar listvoices status: %d\n", status);
         return (status == TTS::TTS_OK) ? (Core::ERROR_NONE) : (Core::ERROR_GENERAL);
     }
 
