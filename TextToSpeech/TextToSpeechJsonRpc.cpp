@@ -518,7 +518,8 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
         CHECK_TTS_PARAMETER_RETURN_ON_FAIL("speechid");
         if(_tts) {
             auto status = _tts->Cancel(parameters["speechid"].Number());
-            response["TTS_Status"] = status;
+            response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
+                static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
             returnResponse((status == Core::ERROR_NONE) ? true : false);
         }
         return Core::ERROR_NONE;
@@ -559,7 +560,8 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
                isspeaking = true;
 
             response["speaking"] = isspeaking;
-            response["TTS_Status"] = status;
+            response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
+                static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
             returnResponse((status == Core::ERROR_NONE) ? true : false);
         }
         return Core::ERROR_NONE;
@@ -571,7 +573,8 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             Exchange::ITextToSpeech::SpeechState state;
             auto status = _tts->GetSpeechState(parameters["speechid"].Number(),state);
             response["speechstate"] = (int) state;
-            response["TTS_Status"] = status;
+            response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
+                static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
             returnResponse((status == Core::ERROR_NONE) ? true : false);
         }
         return Core::ERROR_NONE;
