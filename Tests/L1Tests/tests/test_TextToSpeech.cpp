@@ -453,15 +453,14 @@ TEST_F(TTSInitializedTest,IsTTSEnabledDefault) {
  */
 
 TEST_F(TTSInitializedTest,IsListVoicesEmpty) {
+    mockTTSConfigure();
     EXPECT_EQ(string(""), plugin->Initialize(&service));
-    printf("kykumar listvoices\n");
     EXPECT_EQ(Core::ERROR_NONE, handler.Invoke(connection, _T("listvoices"), "{\"language\":\"en-us\"}", response));
 }
 
 TEST_F(TTSInitializedTest, listVoices) {
     mockTTSConfigure();
     EXPECT_EQ(string(""), plugin->Initialize(&service));
-    printf("kykumar listvoices\n");
     EXPECT_EQ(Core::ERROR_NONE, handler.Invoke(connection, _T("listvoices"), "{\"language\":\"en-us\"}", response));
     EXPECT_EQ(response, _T("{\"voices\":[\"carol\"],\"TTS_Status\":0,\"success\":true}"));
 }
@@ -2210,7 +2209,7 @@ TEST_F(TTSInitializedTest, SetDeviceConfigurationNoLanguage) {
     EXPECT_EQ(response,
         _T("{\"ttsendpoint\":\"http:\\/\\/example-tts-dummy.net\\/tts\\/v1\\/cdn\\/location?\","
             "\"ttsendpointsecured\":\"https:\\/\\/example-tts-dummy.net\\/tts\\/v1\\/cdn\\/location?\","
-            "\"language\":\"en-Us\",\"voice\":\"\",\"rate\":1,\"volume\":1,\"pitch\":1,"
+            "\"language\":\"en-US\",\"voice\":\"\",\"rate\":1,\"volume\":1,\"pitch\":1,"
             "\"TTS_Status\":0,\"success\":true}"
         ));
 }
