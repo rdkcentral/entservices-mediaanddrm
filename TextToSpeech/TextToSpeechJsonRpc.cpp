@@ -567,7 +567,6 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             response["speaking"] = isspeaking;
             response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
                 static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
-            printf("kykumar isspeaking status %d TTS_Status: %u %d\n", status, response["TTS_Status"].Number(), Core::ERROR_NONE);
             if(status == Core::ERROR_NONE){
                 returnResponse(true);
             }
@@ -586,7 +585,6 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             response["speechstate"] = (int) state;
             response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
                 static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
-                printf("kykumar getspeechstate status %d speechstate %d\n", status, state);
             if(status == Core::ERROR_NONE){
                 returnResponse(true);
             }
