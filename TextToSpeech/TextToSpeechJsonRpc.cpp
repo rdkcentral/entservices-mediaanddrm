@@ -170,6 +170,7 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             response["voices"] = arr;
             response["TTS_Status"] = status;
             voices->Release();
+            printf("kykumar listvoices return %d\n", status);
             returnResponse((status == TTS::TTS_OK) ? true : false);
         }
         return Core::ERROR_NONE;
