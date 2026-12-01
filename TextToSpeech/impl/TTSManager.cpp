@@ -560,6 +560,7 @@ TTS_Error TTSManager::getSpeechState(uint32_t id, SpeechState &state) {
     if(m_speaker)
         state =  m_speaker->getSpeechState(id);
 
+    printf("kykumar man speechstse ret\n");
     return TTS_OK;
 }
 

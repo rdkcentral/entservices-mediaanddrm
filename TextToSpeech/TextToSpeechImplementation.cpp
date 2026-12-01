@@ -738,6 +738,7 @@ namespace Plugin {
             estate = (Exchange::ITextToSpeech::SpeechState) state;
 
         logResponse(status);
+        printf("kykumar impl getspeechstate status %d speechstate %d \n", status, state);
         return (status == TTS::TTS_OK) ? (Core::ERROR_NONE) : (Core::ERROR_GENERAL);
     }
 
