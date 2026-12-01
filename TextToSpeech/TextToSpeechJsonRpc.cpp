@@ -152,7 +152,7 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             RPC::IStringIterator* voices = nullptr;
             auto status = _tts->ListVoices(parameters["language"].String(), voices);
             if (voices == nullptr || status != Core::ERROR_NONE) {
-               response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_FAIL);;
+               response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_FAIL);
                response["message"] = "Failed to list voices";
                if (voices) {
                   voices->Release();
@@ -165,7 +165,7 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
                 arr.Add(JsonValue(element));
             }
             response["voices"] = arr;
-            response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_OK);;
+            response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_OK);
             voices->Release();
             returnResponse(true);
         }
@@ -406,7 +406,7 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
                 arr.Add(voice);
             }
             response["voices"] = arr;
-            response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_OK),;
+            response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_OK);
 
             voices->Release();
 

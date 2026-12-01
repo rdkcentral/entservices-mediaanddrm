@@ -340,12 +340,6 @@ jobs:
           &&
           cmake --install build/entservices-helpers
 
-      - name: List installed entservices-helpers files
-        run: |
-          echo "=== Files installed by entservices-helpers ==="
-          find "$GITHUB_WORKSPACE/install/usr" -type f
-          cat /home/runner/work/entservices-mediaanddrm/entservices-mediaanddrm/install/usr/include/wpeframework/helpers/utils.h
-
       - name: Build mocks
         run: >
           cmake
@@ -477,60 +471,10 @@ jobs:
           -DHIDE_NON_EXTERNAL_SYMBOLS=OFF
           -DPLUGIN_TEXTTOSPEECH=ON
           -DPLUGIN_SYSTEMAUDIOPLAYER=ON
-          -DCMAKE_BUILD_TYPE=Debug
-          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           &&
           cmake --build build/entservices-mediaanddrm -j8
           &&
           cmake --install build/entservices-mediaanddrm
-
-      - name: Find TextToSpeechJsonRpc compile command
-        run: |
-          jq -r '.[] | select(.file | endswith("TextToSpeechJsonRpc.cpp")) | .command' \
-            build/entservices-mediaanddrm/compile_commands.json
-
-      - name: Preprocess TextToSpeechJsonRpc.cpp
-        run: |
-          python3 - <<'PY'
-          import json
-          import shlex
-          import subprocess
-
-          compile_db = "build/entservices-mediaanddrm/compile_commands.json"
-
-          with open(compile_db) as f:
-              commands = json.load(f)
-
-          for entry in commands:
-              if entry["file"].endswith("/TextToSpeechJsonRpc.cpp"):
-                  args = entry.get("arguments") or shlex.split(entry["command"])
-
-                  # Remove the normal compilation output option
-                  if "-o" in args:
-                      index = args.index("-o")
-                      del args[index:index + 2]
-
-                  # Remove compile-only option
-                  if "-c" in args:
-                      args.remove("-c")
-
-                  # Enable preprocessing and retain macro definitions
-                  args.extend(["-E", "-dD", "-o", "/tmp/TextToSpeechJsonRpc.ii"])
-
-                  print("Running preprocessor for:", entry["file"])
-                  subprocess.run(args, cwd=entry["directory"], check=True)
-                  print("Preprocessed file generated: /tmp/TextToSpeechJsonRpc.ii")
-                  break
-          else:
-              raise RuntimeError("TextToSpeechJsonRpc.cpp compile command not found")
-          PY
-
-      - name: Inspect returnResponse macro expansion
-        run: |
-          echo "=== Checking returnResponse macro ==="
-          grep -n -A100 -B5 "kykumar returning failure" /tmp/TextToSpeechJsonRpc.ii
-          echo "=== Checking returnResponse file presence ==="
-          grep -n -B5 -A15 "#define returnResponse" /tmp/TextToSpeechJsonRpc.ii
 
       - name: Build entservices-testframework
         run: >
