@@ -49,6 +49,8 @@ namespace Plugin {
         Register("setACL", &TextToSpeech::SetACL, this);
         Register("getapiversion", &TextToSpeech::getapiversion, this);
         Register("getinterfaceversion", &TextToSpeech::GetInterfaceVersion, this);
+        Register("getcapability", &TextToSpeech::GetCapability, this);
+        Register("getcapabilities", &TextToSpeech::GetCapabilities, this);
 
         InputValidation::Instance().setLogger([] (const char *log) { TTSLOG_WARNING(log); });
         InputValidation::Instance().addValidator("double_str", ExpectedValues<std::string>("^-?[0-9]+(\\.[0-9]+)?"));
@@ -149,8 +151,8 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             CHECK_TTS_PARAMETER_RETURN_ON_FAIL("language");
             RPC::IStringIterator* voices = nullptr;
             auto status = _tts->ListVoices(parameters["language"].String(), voices);
-            if (voices == nullptr || status != TTS::TTS_OK) {
-               response["TTS_Status"] = status;
+            if (voices == nullptr || status != Core::ERROR_NONE) {
+               response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_FAIL);
                response["message"] = "Failed to list voices";
                if (voices) {
                   voices->Release();
@@ -163,9 +165,9 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
                 arr.Add(JsonValue(element));
             }
             response["voices"] = arr;
-            response["TTS_Status"] = status;
+            response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_OK);
             voices->Release();
-            returnResponse((status == TTS::TTS_OK) ? true : false);
+            returnResponse(true);
         }
         return Core::ERROR_NONE;
     }
@@ -343,11 +345,7 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             config.ttsEndPoint = GET_STR(parameters, "ttsendpoint", "");
             config.ttsEndPointSecured = GET_STR(parameters, "ttsendpointsecured", "");
             config.language = GET_STR(parameters, "language", "");        
-            #ifndef UNIT_TESTING
-            config.voice = ""; //ignore voice from app           
-            #else
             config.voice = GET_STR(parameters, "voice", "");
-            #endif
             
             std::string proxyRate;
             std::string proxyPitch;
@@ -388,9 +386,9 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             auto status =
                 _tts->GetVoices(parameters["language"].String(), voices);
 
-            if ((voices == nullptr) || (status != TTS::TTS_OK)) {
+            if ((voices == nullptr) || (status != Core::ERROR_NONE)) {
 
-                response["TTS_Status"] = status;
+                response["TTS_Status"] =  static_cast<uint32_t> (TTS::TTS_FAIL);
                 response["message"] = "Failed to get voices";
                 if (voices) {
                     voices->Release();
@@ -408,11 +406,11 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
                 arr.Add(voice);
             }
             response["voices"] = arr;
-            response["TTS_Status"] = status;
+            response["TTS_Status"] = static_cast<uint32_t> (TTS::TTS_OK);
 
             voices->Release();
 
-            returnResponse(status == TTS::TTS_OK);
+            returnResponse(true);
         }
         return Core::ERROR_NONE;
     }
@@ -520,8 +518,14 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
         CHECK_TTS_PARAMETER_RETURN_ON_FAIL("speechid");
         if(_tts) {
             auto status = _tts->Cancel(parameters["speechid"].Number());
-            response["TTS_Status"] = status;
-            returnResponse((status == TTS::TTS_OK) ? true : false);
+            response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
+                static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
+            if(status == Core::ERROR_NONE){
+                returnResponse(true);
+            }
+            else {
+                returnResponse(false);
+            }
         }
         return Core::ERROR_NONE;
     }
@@ -561,8 +565,14 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
                isspeaking = true;
 
             response["speaking"] = isspeaking;
-            response["TTS_Status"] = status;
-            returnResponse((status == TTS::TTS_OK) ? true : false);
+            response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
+                static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
+            if(status == Core::ERROR_NONE){
+                returnResponse(true);
+            }
+            else{
+                returnResponse(false);
+            }
         }
         return Core::ERROR_NONE;
     }
@@ -573,8 +583,14 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             Exchange::ITextToSpeech::SpeechState state;
             auto status = _tts->GetSpeechState(parameters["speechid"].Number(),state);
             response["speechstate"] = (int) state;
-            response["TTS_Status"] = status;
-            returnResponse((status == TTS::TTS_OK) ? true : false);
+            response["TTS_Status"] = ((status == Core::ERROR_NONE) ? \
+                static_cast<uint32_t>(TTS::TTS_OK) : static_cast<uint32_t>(TTS::TTS_FAIL));
+            if(status == Core::ERROR_NONE){
+                returnResponse(true);
+            }
+            else{   
+                returnResponse(false);
+            }
         }
         return Core::ERROR_NONE;
     }
