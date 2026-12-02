@@ -1,22 +1,3 @@
-###
-# If not stated otherwise in this file or this component's LICENSE
-# file the following copyright and licenses apply:
-#
-# Copyright 2024 RDK Management
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-###
-
 set(PLUGIN_NAME TextToSpeech)
 set(MODULE_NAME ${NAMESPACE}${PLUGIN_NAME})
 
@@ -25,7 +6,6 @@ set(PLUGIN_TEXTTOSPEECH_STARTUPORDER "" CACHE STRING "Automatically start TextTo
 set(PLUGIN_TEXTTOSPEECH_MODE "Local" CACHE STRING "Controls if the plugin should run in its own process, in process or remote")
 
 find_package(${NAMESPACE}Plugins REQUIRED)
-find_package(${NAMESPACE}Helpers CONFIG REQUIRED)
 
 find_package(WPEFrameworkSecurityUtil)
 if(NOT WPEFRAMEWORK_SECURITYUTIL_FOUND)
@@ -56,15 +36,11 @@ add_library(${MODULE_NAME} SHARED
         TextToSpeechImplementation.cpp
         impl/TTSManager.cpp
         impl/TTSSpeaker.cpp
+        impl/TTSConfiguration.cpp
         impl/logger.cpp
-        impl/TTSDownloader.cpp
-        impl/TTSURLConstructer.cpp
-        impl/NetworkStatusObserver.cpp
-        impl/SatToken.cpp
-        impl/RFCURLObserver.cpp
         )
 set_target_properties(${MODULE_NAME} PROPERTIES
-        CXX_STANDARD 11
+        CXX_STANDARD 17
         CXX_STANDARD_REQUIRED YES)
 
 list(APPEND CMAKE_MODULE_PATH
@@ -78,6 +54,8 @@ find_package(${NAMESPACE}Plugins REQUIRED)
 
 find_package(${NAMESPACE}Definitions REQUIRED)
 
+pkg_check_modules(GSTREAMERBASE REQUIRED gstreamer-app-1.0)
+
 if (RDK_SERVICE_L2_TEST)
     message ("L2 test Enabled")
     find_library(TESTMOCKLIB_LIBRARIES NAMES TestMocklib)
@@ -88,7 +66,7 @@ if (RDK_SERVICE_L2_TEST)
         message ("Require ${TESTMOCKLIB_LIBRARIES} library")
     endif (TESTMOCKLIB_LIBRARIES)
 endif()
-target_include_directories(${MODULE_NAME} PRIVATE ../helpers ${GSTREAMER_INCLUDES})
+target_include_directories(${MODULE_NAME} PRIVATE ../helpers ${GSTREAMER_INCLUDES} ${GSTREAMERBASE_INCLUDE_DIRS})
 
 if(RDK_SERVICES_L1_TEST OR RDK_SERVICE_L2_TEST)
     target_include_directories(${MODULE_NAME} PRIVATE
@@ -97,16 +75,15 @@ if(RDK_SERVICES_L1_TEST OR RDK_SERVICE_L2_TEST)
     target_link_libraries(${MODULE_NAME} PRIVATE
         ${NAMESPACE}Plugins::${NAMESPACE}Plugins
         ${NAMESPACE}Definitions::${NAMESPACE}Definitions
-        ${NAMESPACE}::${NAMESPACE}Helpers
         ${CURL_LIBRARY} ${GSTREAMER_LIBRARIES} ${WPEFRAMEWORK_SECURITYUTIL_LIBRARIES}
 )
 else()
     target_link_libraries(${MODULE_NAME} PRIVATE
         ${NAMESPACE}Plugins::${NAMESPACE}Plugins
         ${NAMESPACE}Definitions::${NAMESPACE}Definitions
-        ${NAMESPACE}::${NAMESPACE}Helpers
-        ${CURL_LIBRARY} ${GSTREAMER_LIBRARIES} ${WPEFRAMEWORK_SECURITYUTIL_LIBRARIES}
+        ${CURL_LIBRARY} ${GSTREAMER_LIBRARIES} ${GSTREAMERBASE_LIBRARIES} ${GSTREAMER_APP_LIBRARIES} ${WPEFRAMEWORK_SECURITYUTIL_LIBRARIES}
         systemaudioplatform
+        tts_provider_xfinityos
     )
 endif()
 

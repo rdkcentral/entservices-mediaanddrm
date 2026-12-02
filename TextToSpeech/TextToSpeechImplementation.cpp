@@ -25,7 +25,6 @@
 #include <sstream>
 
 #include "TextToSpeechValidator.h"
-#include "impl/RFCURLObserver.h"
 
 #define TTS_MAJOR_VERSION 1
 #define TTS_MINOR_VERSION 0
@@ -82,19 +81,21 @@ namespace Plugin {
         InputValidation::Instance().setLogger([] (const char *log) { TTSLOG_WARNING(log); });
         InputValidation::Instance().addValidator("ttsendpoint", ExpectedValues<std::string>("^https?://[a-zA-Z0-9]+.*"));
         InputValidation::Instance().addValidator("ttsendpointsecured", ExpectedValues<std::string>("^https://[a-zA-Z0-9]+.*"));
-        InputValidation::Instance().addValidator("double_str", ExpectedValues<std::string>("^-?[0-9]+(\\.[0-9]+)?"));
         InputValidation::Instance().addValidator("speechid", ExpectedValues<uint32_t>(1, UINT32_MAX));
-        InputValidation::Instance().addValidator("speechrate", ExpectedValues<std::string>({"slow", "medium", "fast", "faster", "fastest"}));
-        InputValidation::Instance().addValidator("rate", ExpectedValues<uint8_t>(0, 100));
-        InputValidation::Instance().addValidator("volume", ExpectedValues<uint8_t>(0, 100));
+        InputValidation::Instance().addValidator<double>("rate",[](const double& v) {
+           return (v >= 0.1 && v <= 10.0);
+        });
+        InputValidation::Instance().addValidator<double>("volume",[](const double& v) {
+        return (v >= 0.0 && v <= 1.0);
+        });
         InputValidation::Instance().addValidator("primvolduckpercent", ExpectedValues<std::string>("^-?[0-9]+$"));
         InputValidation::Instance().addValidator("setPrimaryVolDuck", ExpectedValues<uint8_t>(0, 100));
         InputValidation::Instance().addValidator<double>("utteranceRate", [](const double& v) {return (v == -1.0) || (v >= 0.1 && v <= 10.0); });
         InputValidation::Instance().addValidator<double>("utteranceVolume", [](const double& v) {return (v == -1.0) || (v >= 0.0 && v <= 1.0); });
         InputValidation::Instance().addValidator<double>("pitch", [](const double& v) { return (v == -1.0) || (v >= 0.0 && v <= 2.0);});
+        InputValidation::Instance().addValidator("language", ExpectedValues<std::string>(expectedLanguageSetCollection));
 
         TTS::TTSConfiguration *ttsConfig = _ttsManager->configuration();
-        TTS::RFCURLObserver::getInstance()->triggerRFC(service, ttsConfig);
 
         JsonObject config;
         std::string jsonText;
@@ -106,129 +107,24 @@ namespace Plugin {
         
         ttsConfig->setEndPoint(GET_STR(config, "endpoint", ""));
         ttsConfig->setSecureEndPoint(GET_STR(config, "secureendpoint", ""));
-        ttsConfig->setLocalEndPoint(GET_STR(config, "localendpoint", ""));
         ttsConfig->setLanguage(GET_STR(config, "language", "en-US"));
         ttsConfig->setVoice(GET_STR(config, "voice", ""));
-        ttsConfig->setEndpointType(GET_STR(config, "endpoint_type", ""));
-        ttsConfig->setSpeechRate(GET_STR(config, "speechrate", ""));
-        ttsConfig->setVolume(std::stod(GET_STR(config, "volume", "100")));
-        ttsConfig->setRate(std::stoi(GET_STR(config, "rate", "50")));
-        ttsConfig->setPrimVolDuck(std::stoi(GET_STR(config,"primvolduckpercent", "25")));
-        ttsConfig->setSATPluginCallsign(GET_STR(config, "satplugincallsign", ""));
-
-        std::set<std::string> expectedLanguageSet;
-        std::set<std::string> expectedVoicesSet;
-
-        expectedLanguageSet.insert("*");
-        expectedLanguageSet.insert("");
-
-        if(config.HasLabel("voices")) {
-            JsonObject voices = config["voices"].Object();
-            for(JsonObject::Iterator it = voices.Variants(); it.Next(); ) {
-                std::vector<std::string> voiceList;
-                if (it.Current().Content() == Core::JSON::Variant::type::ARRAY) {
-                    // JSON format: "en-US": ["carol", "voice2"]
-                    JsonArray voiceArray = it.Current().Array();
-                    for (JsonArray::Iterator voiceIt = voiceArray.Elements();voiceIt.Next(); ) {
-                        std::string voice = voiceIt.Current().String();
-                        voiceList.push_back(voice);
-                        expectedVoicesSet.insert(toLower(voice));
-                    }
-                }
-                else {
-                    // JSON format: "en-US": "carol"
-                    std::string voice = it.Current().String();
-
-                    if (!voice.empty()) {
-                        voiceList.push_back(voice);
-                        expectedVoicesSet.insert(toLower(voice));
-                    }
-                }
-                ttsConfig->m_others["voice_for_" + string(it.Label())] = voiceList;
-                expectedLanguageSet.insert(toLower(string(it.Label()))); 
-                }
-
-                if(!config.HasLabel("voice"))
-                    ttsConfig->setVoice(ttsConfig->voice());
-            } else {
-            TTSLOG_WARNING("Doesn't find default voice configuration");
-        }
-
-        if(config.HasLabel("local_voices")) {
-           JsonObject voices = config["local_voices"].Object();
-           for(JsonObject::Iterator it = voices.Variants(); it.Next(); ) {
-               std::vector<std::string> voiceList;
-               if (it.Current().Content() == Core::JSON::Variant::type::ARRAY) {
-                    JsonArray voiceArray = it.Current().Array();
-                    for(JsonArray::Iterator voiceIt = voiceArray.Elements(); voiceIt.Next(); ) {
-                        std::string voice = voiceIt.Current().String();
-                        voiceList.push_back(voice);
-                        expectedVoicesSet.insert(toLower(voice));
-                    }
-                }
-                else {
-                    // Example: "en-US": "voice1"
-                    std::string voice = it.Current().String();
-
-                    if (!voice.empty()) {
-                        voiceList.push_back(voice);
-                        expectedVoicesSet.insert(toLower(voice));
-                    }
-                }
-               ttsConfig->m_others["voice_for_local_" + string(it.Label())] = voiceList;
-               expectedLanguageSet.insert(toLower(string(it.Label())));
-           }
-       }
-
-#ifndef UNIT_TESTING
-        InputValidation::Instance().addValidator("language", ExpectedValues<std::string>(expectedLanguageSet));
-        InputValidation::Instance().addValidator("voice", ExpectedValues<std::string>(expectedVoicesSet));
-#else
-        InputValidation::Instance().addValidator("language", ExpectedValues<std::string>(expectedLanguageSetCollection));
-        InputValidation::Instance().addValidator("voice", ExpectedValues<std::string>(expectedVoicesSetCollection));
-#endif
+        ttsConfig->setVolume(std::stod(GET_STR(config, "volume", "1.0")));
+        ttsConfig->setRate(std::stod(GET_STR(config, "rate", "1.0")));
+        ttsConfig->setPitch(std::stod(GET_STR(config, "pitch", "1.0")));
+        ttsConfig->setPrimVolDuck(std::stoi(GET_STR(config,"primvolduckpercent", "0")));
 
         ttsConfig->loadFromConfigStore();
         TTSLOG_INFO("TTSEndPoint : %s", ttsConfig->endPoint().c_str());
         TTSLOG_INFO("SecureTTSEndPoint : %s", ttsConfig->secureEndPoint().c_str());
-        TTSLOG_INFO("RFCEndPoint : %s", ttsConfig->rfcEndPoint().c_str());
-        TTSLOG_INFO("LocalTTSEndPoint : %s", ttsConfig->localEndPoint().c_str());
         TTSLOG_INFO("Language : %s", ttsConfig->language().c_str());
         TTSLOG_INFO("Voice : %s", ttsConfig->voice().c_str());
         TTSLOG_INFO("Volume : %lf", ttsConfig->volume());
-        TTSLOG_INFO("Speech Rate : %s", ttsConfig->speechRate().c_str());
         TTSLOG_INFO("Rate : %u", ttsConfig->rate());
+        TTSLOG_INFO("Pitch : %lf", ttsConfig->pitch());
         TTSLOG_INFO("PrimaryVolumeDuck percentage : %d", ttsConfig->primVolDuck());
         TTSLOG_INFO("TTS is %s", ttsConfig->enabled()? "Enabled" : "Disabled");
-
-        auto it = ttsConfig->m_others.begin();
-        while( it != ttsConfig->m_others.end()) {
-            for (const auto& voice : it->second) {
-                TTSLOG_INFO("%s : %s",it->first.c_str(),voice.c_str());
-            }
-            ++it;
-        }
-        
-        if(ttsConfig->isRFCEnabled())
-        {
-            TTSLOG_INFO("TTS 2.0 Endpoint determined. URL:%s",ttsConfig->rfcEndPoint().c_str());
-        }
-        else
-        {
-            TTSLOG_INFO("TTS Endpoint URL is not determinable at boot time\n");
-        }
-
-        if(ttsConfig->hasValidLocalEndpoint()) {
-            TTSLOG_INFO("Online/offline endpoint switch enabled");
-            std::vector<std::string> localVoices;
-            _ttsManager->listLocalVoices(ttsConfig->language(), localVoices);
-            if(localVoices.empty()) {
-              TTSLOG_WARNING("Local Voice is empty and no voices are defined for the specified language ('%s')!!!", ttsConfig->language().c_str());
-              return TTS::TTS_FAIL;
-            } else {
-              ttsConfig->setLocalVoice(localVoices.front());
-            }
-        }
+       
 
         _ttsManager->enableTTS(ttsConfig->enabled());
         return 0;
@@ -323,13 +219,11 @@ namespace Plugin {
         std::vector<Exchange::ITextToSpeech::VoiceInfo> ttsVoices;
         auto status = TTS::TTS_FAIL;
 
-        if (InputValidation::Instance().validate("language", toLower(language))) {
-
-            _adminLock.Lock();
-            status = _ttsManager->getVoices(language, ttsVoices);
-            _adminLock.Unlock();
-        }
-
+        _adminLock.Lock();
+        TTSLOG_INFO("_ttsManager->getVoices");
+        status = _ttsManager->getVoices(language, ttsVoices);
+        _adminLock.Unlock();
+        
         if (status == TTS::TTS_OK) {
             for (const auto& voice : ttsVoices) {
                 TTSLOG_INFO("Voice Name : %s, Language : %s, IsDefault : %s",voice.name.c_str(),voice.language.c_str(),voice.isDefault ? "true" : "false");
@@ -347,70 +241,18 @@ namespace Plugin {
 
     Core::hresult TextToSpeechImplementation::ListVoices(const string language, RPC::IStringIterator*& voices) const
     {
-        CHECK_TTS_MANAGER_RETURN_ON_FAIL();
-        std::vector<std::string> voice;
-        auto status = TTS::TTS_FAIL;
-
-        if(InputValidation::Instance().validate("language", toLower(language))) {
-            _adminLock.Lock();
-            status = _ttsManager->listVoices(language, voice);
-            _adminLock.Unlock();
-        }
-
-        voices = (Core::Service<RPC::StringIterator>::Create<RPC::IStringIterator>(voice));
-        logResponse(status);
-        return (status == TTS::TTS_OK) ? (Core::ERROR_NONE) : (Core::ERROR_GENERAL);
+        return (Core::ERROR_GENERAL);
     }
 
     Core::hresult TextToSpeechImplementation::SetConfiguration(const Exchange::ITextToSpeech::Configuration &object, Exchange::ITextToSpeech::TTSErrorDetail &ttsStatus)
     {
-        ttsStatus = (Exchange::ITextToSpeech::TTSErrorDetail) Exchange::ITextToSpeech::TTS_INVALID_CONFIGURATION;
-
-        if((!object.ttsEndPoint.empty() && !InputValidation::Instance().validate("ttsendpoint", object.ttsEndPoint))
-        || (!object.ttsEndPointSecured.empty() && !InputValidation::Instance().validate("ttsendpointsecured", object.ttsEndPointSecured))
-        || (!object.speechRate.empty() && !InputValidation::Instance().validate("speechrate", object.speechRate))
-        || (!object.language.empty() && !InputValidation::Instance().validate("language", toLower(object.language)))
-        || (!object.voice.empty() && !InputValidation::Instance().validate("voice", toLower(object.voice)))
-        || (!InputValidation::Instance().validate("rate", object.rate))
-        || (!InputValidation::Instance().validate("volume", object.volume))) {
-            TTSLOG_WARNING("Input configuration(s) are invalid");
-            return Core::ERROR_GENERAL;
-        }
-
-        TTS::Configuration config;
-        config.ttsEndPoint = object.ttsEndPoint;
-        config.ttsEndPointSecured = object.ttsEndPointSecured;
-        config.language =  object.language;
-        config.voice =  object.voice;
-        config.speechRate = object.speechRate;
-        config.volume = (double) object.volume;
-        config.rate =  object.rate;
-
-        _adminLock.Lock();
-        auto status = _ttsManager->setConfiguration(config);
-        ttsStatus = (Exchange::ITextToSpeech::TTSErrorDetail) status;
-        _adminLock.Unlock();
-
-        TTSLOG_INFO("Set Configuration invoked\n");
-        TTSLOG_INFO("TTSEndPoint : %s", config.ttsEndPoint.c_str());
-        TTSLOG_INFO("SecureTTSEndPoint : %s", config.ttsEndPointSecured.c_str());
-        TTSLOG_INFO("Language : %s", config.language.c_str());
-        TTSLOG_INFO("Voice : %s", config.voice.c_str());
-        TTSLOG_INFO("Volume : %lf",config.volume);
-        TTSLOG_INFO("Rate : %u", config.rate);
-        TTSLOG_INFO("SpeechRate : %s", config.speechRate.c_str());
-
-        logResponse(status);
-        
-        return (status == TTS::TTS_OK) ? (Core::ERROR_NONE) : (Core::ERROR_GENERAL);
+        return (Core::ERROR_GENERAL);
     }
 
     Core::hresult TextToSpeechImplementation::SetDeviceConfiguration(const Exchange::ITextToSpeech::DeviceConfiguration &object)
     {
         if((!object.ttsEndPoint.empty() && !InputValidation::Instance().validate("ttsendpoint", object.ttsEndPoint))
         || (!object.ttsEndPointSecured.empty() && !InputValidation::Instance().validate("ttsendpointsecured", object.ttsEndPointSecured))
-        || (!object.language.empty() && !InputValidation::Instance().validate("language", toLower(object.language)))
-        || (!object.voice.empty() && !InputValidation::Instance().validate("voice", toLower(object.voice)))
         || (!InputValidation::Instance().validate("utteranceRate", object.rate))
         || (!InputValidation::Instance().validate("pitch", object.pitch))
         || (!InputValidation::Instance().validate("utteranceVolume", object.volume))) {
@@ -438,6 +280,7 @@ namespace Plugin {
         TTSLOG_INFO("Voice : %s", config.voice.c_str());
         TTSLOG_INFO("Volume : %lf",config.volume);
         TTSLOG_INFO("Rate : %lf", config.rate);
+        TTSLOG_INFO("Pitch : %lf", config.pitch);
 
         logResponse(status);
         if (status == TTS::TTS_OK) {
@@ -448,17 +291,7 @@ namespace Plugin {
 
     Core::hresult TextToSpeechImplementation::SetFallbackText(const string scenario, const string value)
     {
-        FallbackData data;
-        data.scenario = scenario;
-        data.value = value;
-        data.path ="";
-
-        _adminLock.Lock();
-        _ttsManager->setFallbackText(data);
-        _adminLock.Unlock();
-
-        TTSLOG_INFO("Fallback text updated scenario %s.. value %s\n",scenario.c_str(),value.c_str());
-        return (Core::ERROR_NONE);
+       return (Core::ERROR_GENERAL);
     }
 
     Core::hresult TextToSpeechImplementation::SetPrimaryVolDuck(const uint8_t prim)
@@ -476,11 +309,6 @@ namespace Plugin {
 
     Core::hresult TextToSpeechImplementation::SetAPIKey(const string apikey)
     {
-        _adminLock.Lock();
-        _ttsManager->setAPIKey(apikey);
-        _adminLock.Unlock();
-
-        TTSLOG_INFO("api key updated\n");
         return (Core::ERROR_NONE);
     }
 
@@ -505,33 +333,7 @@ namespace Plugin {
     
     Core::hresult TextToSpeechImplementation::GetConfiguration(Exchange::ITextToSpeech::Configuration &exchangeConfig) const
     {
-        TTS::Configuration ttsConfig;
-
-        _adminLock.Lock();
-        auto status = _ttsManager->getConfiguration(ttsConfig);
-        _adminLock.Unlock();
-
-        if(status == TTS::TTS_OK) {
-            exchangeConfig.ttsEndPoint    = ttsConfig.ttsEndPoint;
-            exchangeConfig.ttsEndPointSecured = ttsConfig.ttsEndPointSecured;
-            exchangeConfig.language           = ttsConfig.language;
-            exchangeConfig.voice              = ttsConfig.voice;
-            exchangeConfig.speechRate         = ttsConfig.speechRate;
-            exchangeConfig.rate               = (uint8_t) ttsConfig.rate;
-            exchangeConfig.volume             = (uint8_t) ttsConfig.volume;
-        }
-
-        TTSLOG_INFO("Get Configuration invoked\n");
-        TTSLOG_INFO("TTSEndPoint : %s",  ttsConfig.ttsEndPoint.c_str());
-        TTSLOG_INFO("SecureTTSEndPoint : %s", ttsConfig.ttsEndPointSecured.c_str());
-        TTSLOG_INFO("Language : %s",  ttsConfig.language.c_str());
-        TTSLOG_INFO("Voice : %s",  ttsConfig.voice.c_str());
-        TTSLOG_INFO("Volume : %lf", ttsConfig.volume);
-        TTSLOG_INFO("Rate : %u",  ttsConfig.rate);
-        TTSLOG_INFO("SpeechRate : %s",  ttsConfig.speechRate.c_str());
-
-        logResponse(status);
-        return (status == TTS::TTS_OK) ? (Core::ERROR_NONE) : (Core::ERROR_GENERAL);
+        return (Core::ERROR_GENERAL);
     }
 
     Core::hresult TextToSpeechImplementation::GetDeviceConfiguration(Exchange::ITextToSpeech::DeviceConfiguration &exchangeDeviceConfig) const
@@ -549,7 +351,7 @@ namespace Plugin {
             exchangeDeviceConfig.voice              = ttsConfig.voice;
             exchangeDeviceConfig.rate               = ttsConfig.rate;
             exchangeDeviceConfig.volume             = ttsConfig.volume;
-            exchangeDeviceConfig.pitch             = ttsConfig.pitch;
+            exchangeDeviceConfig.pitch              = ttsConfig.pitch;
         }
 
         TTSLOG_INFO("Get DeviceConfiguration invoked\n");
@@ -586,6 +388,23 @@ namespace Plugin {
         return ++counter;
     }
 
+    Core::hresult TextToSpeechImplementation::SetProviderConfiguration(
+    const string& providerConfig)
+    {
+    CHECK_TTS_MANAGER_RETURN_ON_FAIL();
+
+    _adminLock.Lock();
+
+    auto status = _ttsManager->setProviderConfiguration(providerConfig);
+
+    _adminLock.Unlock();
+
+    logResponse(status);
+
+    return (status == TTS::TTS_OK)
+        ? Core::ERROR_NONE
+        : Core::ERROR_GENERAL;
+    }
     Core::hresult TextToSpeechImplementation::Speak(const string callsign, const string text, uint32_t &speechid, Exchange::ITextToSpeech::TTSErrorDetail &ttsStatus)
     {
         CHECK_TTS_MANAGER_RETURN_ON_FAIL();
@@ -612,9 +431,7 @@ namespace Plugin {
         CHECK_TTS_MANAGER_RETURN_ON_FAIL();
         _adminLock.Lock();
         speechid = nextSpeechId();
-        if((!utterance.language.empty() && !InputValidation::Instance().validate("language", toLower(utterance.language)))
-        || (!utterance.voice.empty() && !InputValidation::Instance().validate("voice", toLower(utterance.voice)))
-        || (!InputValidation::Instance().validate("utteranceRate", utterance.rate))
+        if( (!InputValidation::Instance().validate("utteranceRate", utterance.rate))
         || (!InputValidation::Instance().validate("pitch", utterance.pitch))
         || (!InputValidation::Instance().validate("utteranceVolume", utterance.volume))) {
             TTSLOG_WARNING("speak utterance params are invalid: language=%s, voice=%s, volume=%lf, rate=%lf, pitch = %lf\n",
@@ -930,21 +747,12 @@ namespace Plugin {
             if(config.IElement::FromFile(file)) {
                 Core::JSON::Boolean enabled = config.Get("enabled").Boolean();
                 ttsConfig.setEnabled(enabled.Value());
-                ttsConfig.setVolume(std::stod(GET_STR(config,"volume","0.0")));
-                ttsConfig.setRate(static_cast<uint8_t>(std::stoi(GET_STR(config,"rate","0"))));
-                ttsConfig.setSpeechRate(GET_STR(config,"speechrate",""));
-                ttsConfig.setPrimVolDuck(static_cast<int8_t>(std::stoi(GET_STR(config,"primvolduckpercent","25"))));
+                ttsConfig.setVolume(std::stod(GET_STR(config,"volume","1.0")));
+                ttsConfig.setRate(std::stod(GET_STR(config,"rate","1.0")));
+                ttsConfig.setPrimVolDuck(static_cast<int8_t>(std::stoi(GET_STR(config,"primvolduckpercent","0"))));
                 ttsConfig.setVoice(GET_STR(config,"voice",""));
                 ttsConfig.setLanguage(GET_STR(config,"language",""));
-                if(config.HasLabel("fallbacktext")) {
-                    JsonObject fallback;
-                    FallbackData data;
-                    fallback = config["fallbacktext"].Object();
-                    data.scenario = fallback["scenario"].String();
-                    data.value    = fallback["value"].String();
-                    data.path     = fallback["path"].String();
-                    ttsConfig.setFallBackText(data);
-                }    
+                ttsConfig.setPitch(std::stod(GET_STR(config,"pitch","1.0")));
             return true;
             }
         file.Close();
@@ -962,18 +770,10 @@ namespace Plugin {
         config["enabled"] = JsonValue((bool)ttsConfig.enabled());
         config["volume"] = std::to_string(ttsConfig.volume());
         config["rate"] = std::to_string(ttsConfig.rate());
-        config["speechrate"] = ttsConfig.speechRate();
+        config["pitch"] = std::to_string(ttsConfig.pitch());
         config["primvolduckpercent"] = std::to_string(ttsConfig.primVolDuck());
         config["voice"] = ttsConfig.voice();
         config["language"] = ttsConfig.language();
-        if(ttsConfig.isFallbackEnabled())
-        {
-            JsonObject fallbackconfig;
-            fallbackconfig["scenario"] = ttsConfig.getFallbackScenario();
-            fallbackconfig["value"] = ttsConfig.getFallbackValue();
-            fallbackconfig["path"] =ttsConfig.getFallbackPath();
-            config["fallbacktext"] = fallbackconfig;
-        }
         config.IElement::ToFile(file);
         fsync((int)file);
         file.Close();

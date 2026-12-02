@@ -1,22 +1,3 @@
-/*
- * If not stated otherwise in this file or this component's LICENSE file the
- * following copyright and licenses apply:
- *
- * Copyright 2020 RDK Management
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 #include "TTSManager.h"
 
 namespace TTS {
@@ -29,13 +10,20 @@ TTSManager* TTSManager::create(TTSEventCallback *eventCallback)
 
 TTSManager::TTSManager(TTSEventCallback *callback) :
     m_callback(callback),
-    m_speaker(NULL){
+    m_providerLibrary(nullptr),
+	m_provider(nullptr),
+    m_destroyProvider(nullptr),
+	m_providerReady(false),
+    m_speaker(nullptr)
+    {
 
     TTSLOG_TRACE("TTSManager::TTSManager");
-
+	loadProvider();
     // Setup Speaker passing the read configuration
-    m_speaker = new TTSSpeaker(m_defaultConfiguration);
-    m_downloader = NULL;
+	if(m_provider)
+	{
+        m_speaker = new TTSSpeaker(m_defaultConfiguration,m_provider);
+	}
     m_needsConfigStoreUpdate = false;
 }
 
@@ -49,11 +37,69 @@ TTSManager::~TTSManager() {
         delete m_speaker;
         m_speaker = NULL;
     }
-    // Clear Downloader Instance
-    if(m_downloader) {
-        delete m_downloader;
-        m_downloader = NULL;
+	if (m_provider && m_destroyProvider)
+    {
+        m_destroyProvider(m_provider);
+        m_provider = nullptr;
     }
+
+    if (m_providerLibrary)
+    {
+        dlclose(m_providerLibrary);
+        m_providerLibrary = nullptr;
+    }
+
+    m_providerReady = false;
+}
+bool TTSManager::loadProvider()
+{
+    m_providerLibrary =
+        dlopen(
+            "/opt/vihaan/libtts_provider_xfinityos.so",
+            RTLD_NOW);
+
+    if (!m_providerLibrary)
+    {
+        TTSLOG_ERROR(
+            "Failed to load provider library");
+
+        return false;
+    }
+
+    auto createProvider =
+        reinterpret_cast<CreateProviderFn>(
+            dlsym(
+                m_providerLibrary,
+                "CreateProvider"));
+
+    m_destroyProvider =
+        reinterpret_cast<DestroyProviderFn>(
+            dlsym(
+                m_providerLibrary,
+                "DestroyProvider"));
+
+    if (!createProvider || !m_destroyProvider)
+    {
+        TTSLOG_ERROR(
+            "CreateProvider symbol not found");
+
+        dlclose(m_providerLibrary);
+        m_providerLibrary = nullptr;
+
+        return false;
+    }
+
+    m_provider = createProvider();
+
+    if (!m_provider)
+    {
+        TTSLOG_ERROR(
+            "vishnu5 Provider creation failed");
+
+        return false;
+    }
+
+    return true;
 }
 
 TTS_Error TTSManager::enableTTS(bool enable) {
@@ -70,120 +116,54 @@ TTS_Error TTSManager::enableTTS(bool enable) {
     return TTS_OK;
 }
 
-void TTSManager::initiateDownload()
-{
-   TTSLOG_INFO("TTSManager::initiate download\n");
-   if(m_downloader == NULL)
-   {
-      TTSLOG_INFO("New TTS fallback downloader object created\n");
-      m_downloader = new TTSDownloader(m_defaultConfiguration);
-   }
-   m_defaultConfiguration.saveFallbackPath("");
-   m_downloader->download(m_defaultConfiguration);
-}
-
 bool TTSManager::isTTSEnabled() {
     return m_defaultConfiguration.enabled();
 }
 
-TTS_Error TTSManager::listVoices(std::string language,std::vector<std::string>& voices) {
-    bool returnCurrentConfiguration = false;
-    std::string key = std::string("voice_for_"); // return all voices
-
-    if(language.empty()) {
-        returnCurrentConfiguration = true; // return voice for the configured language
-        key += m_defaultConfiguration.language();
-    }
-    else if(language != "*") {
-        key += language; // return voices for only the passed language
-        auto it = m_defaultConfiguration.m_others.find(key);
-        if(it != m_defaultConfiguration.m_others.end()) {
-            voices.insert(voices.end(),
-                          it->second.begin(),
-                          it->second.end());
-        }
-        return TTS_OK;
-    }
-
-    if(returnCurrentConfiguration) {
-        voices.push_back(m_defaultConfiguration.voice());
-        auto it = m_defaultConfiguration.m_others.find(key);
-        if(it != m_defaultConfiguration.m_others.end()) {
-            voices.insert(voices.end(),
-                          it->second.begin(),
-                          it->second.end());
-        }
-    } else {
-        auto it = m_defaultConfiguration.m_others.begin();
-        while(it != m_defaultConfiguration.m_others.end()) {
-            if(it->first.find(key) == 0) {
-                voices.insert(voices.end(),
-                              it->second.begin(),
-                              it->second.end());
-            }
-            ++it;
-        }
-    }
-
-    return TTS_OK;
-}
-
-TTS_Error TTSManager::getVoices(std::string language,std::vector<WPEFramework::Exchange::ITextToSpeech::VoiceInfo>& voices) {
-    std::string key = "voice_for_";
+TTS_Error TTSManager::getVoices(
+    std::string language,
+    std::vector<WPEFramework::Exchange::ITextToSpeech::VoiceInfo>& voices)
+{
     voices.clear();
-    if(language.empty()) {
-        auto it = m_defaultConfiguration.m_others.begin();
-        while(it != m_defaultConfiguration.m_others.end()) {
-            //ignore local language
-            if(it->first.find("voice_for_local_") == 0) {
-                ++it;
-                continue;
-            }
-            if(it->first.find("voice_for_") == 0) {
-                std::string lang = it->first.substr(strlen("voice_for_"));
 
-                for(size_t i = 0; i < it->second.size(); ++i) {
-                    WPEFramework::Exchange::ITextToSpeech::VoiceInfo voiceInfo;
-                    voiceInfo.name = it->second[i];
-                    voiceInfo.language = lang;
-                    voiceInfo.isDefault = (i == 0);
-                    voices.push_back(voiceInfo);
-                }
-            }
-            ++it;
-        }
-    } else {
-        key += language;
-        auto it = m_defaultConfiguration.m_others.find(key);
-        if(it == m_defaultConfiguration.m_others.end()) {
-            TTSLOG_ERROR("No voices found for language: %s", language.c_str());
-            return TTS_FAIL;
-        }
-        else{
-            for(size_t i = 0; i < it->second.size(); ++i) {
-                WPEFramework::Exchange::ITextToSpeech::VoiceInfo voiceInfo;
-                voiceInfo.name = it->second[i];
-                voiceInfo.language = language;
-                voiceInfo.isDefault = (i == 0);
-                voices.push_back(voiceInfo);
-            }
-        }
+    if (!m_provider)
+    {
+        TTSLOG_ERROR("TTS Provider is not initialized");
+        return TTS_FAIL;
     }
-    return TTS_OK;
- }
 
-TTS_Error TTSManager::listLocalVoices(std::string language, std::vector<std::string> &voices) {
-     if(language.empty()) {
-        voices.push_back(m_defaultConfiguration.localVoice());
-     } else {
-        const std::string key = std::string("voice_for_local_") + language;
-        auto it = m_defaultConfiguration.m_others.find(key);
-        if (it != m_defaultConfiguration.m_others.end()) {          
-            voices.insert(voices.end(),
-              it->second.begin(),
-              it->second.end());
-        }
+    rdk::tts::ProviderStatus status;
+    std::vector<rdk::tts::Voice> providerVoices = m_provider->listVoices(status);
+
+    if (status != rdk::tts::ProviderStatus::Ok)
+    {
+        TTSLOG_ERROR("Provider listVoices() failed");
+        return TTS_FAIL;
     }
+
+    for (const auto& providerVoice : providerVoices)
+    {
+        if (!language.empty() &&
+            providerVoice.language != language)
+        {
+            continue;
+        }
+
+        WPEFramework::Exchange::ITextToSpeech::VoiceInfo voiceInfo;
+        voiceInfo.name = providerVoice.voice;
+        voiceInfo.language = providerVoice.language;
+        voiceInfo.isDefault = providerVoice.isDefault;
+
+        voices.push_back(voiceInfo);
+    }
+
+    if (!language.empty() && voices.empty())
+    {
+        TTSLOG_ERROR("No voices found for language: %s",
+                    language.c_str());
+        return TTS_FAIL;
+    }
+
     return TTS_OK;
 }
 
@@ -194,27 +174,45 @@ TTS_Error TTSManager::setDeviceConfiguration(WPEFramework::Exchange::ITextToSpee
     endpointUpdated |= m_defaultConfiguration.setEndPoint(configuration.ttsEndPoint);
     endpointUpdated |= m_defaultConfiguration.setSecureEndPoint(configuration.ttsEndPointSecured);
 
-    /* If new endpoint url provided is using localhost always use that endpoint for VG*/
-    if( m_defaultConfiguration.hasValidLocalEndpoint() && endpointUpdated ) {
-        string url = m_defaultConfiguration.secureEndPoint();
-        if((url.rfind(LOOPBACK_ENDPOINT,0) != std::string::npos)  || (url.rfind(LOCALHOST_ENDPOINT,0) != std::string::npos))
-            m_defaultConfiguration.setLocalEndPoint("");
-    }
-
     bool languageUpdated = false;
     /* Set default voice for the language only when voice is empty*/
     if(!configuration.language.empty() && configuration.voice.empty()) {
-        std::vector<std::string> voices;
-        listVoices(configuration.language, voices);
-        if(voices.empty()) {
-            TTSLOG_WARNING("voice is empty and no voices are defined for the specified language ('%s')!!!", configuration.language.c_str());
+        std::vector<WPEFramework::Exchange::ITextToSpeech::VoiceInfo> voices;
+        if (getVoices(configuration.language, voices) != TTS_OK)
+        {
+           TTSLOG_WARNING(
+            "No voices are defined for language '%s'",
+            configuration.language.c_str());
+           return TTS_FAIL;
+        }
+	    auto defaultVoice =
+        std::find_if(
+            voices.begin(),
+            voices.end(),
+            [](const auto& v)
+            {
+                return v.isDefault;
+            });
+
+        if (defaultVoice == voices.end())
+        {
+            TTSLOG_WARNING(
+                "No default voice found for language '%s'",
+                configuration.language.c_str());
+
             return TTS_FAIL;
         }
-        else {
-            m_needsConfigStoreUpdate |= m_defaultConfiguration.setVoice(voices.front());
-            languageUpdated = m_defaultConfiguration.setLanguage(configuration.language);
-            m_needsConfigStoreUpdate |= languageUpdated;
-        }
+
+        m_needsConfigStoreUpdate |=
+            m_defaultConfiguration.setVoice(
+                defaultVoice->name);
+
+        languageUpdated =
+            m_defaultConfiguration.setLanguage(
+                configuration.language);
+
+        m_needsConfigStoreUpdate |=
+            languageUpdated;    
     }
     else {
         m_needsConfigStoreUpdate |= m_defaultConfiguration.setVoice(configuration.voice);
@@ -222,20 +220,8 @@ TTS_Error TTSManager::setDeviceConfiguration(WPEFramework::Exchange::ITextToSpee
         m_needsConfigStoreUpdate |= languageUpdated;
     }
 
-
-    if( m_defaultConfiguration.hasValidLocalEndpoint() && languageUpdated ) {
-        std::vector<std::string> localVoices;
-        listLocalVoices(m_defaultConfiguration.language(),localVoices);
-        if(localVoices.empty()) {
-            TTSLOG_WARNING("Local Voice is empty and no voices are defined for the specified language ('%s')!!!", m_defaultConfiguration.language().c_str());
-            return TTS_FAIL;
-        } else {
-            m_defaultConfiguration.setLocalVoice(localVoices.front());
-        }
-     }
-
-    m_needsConfigStoreUpdate |= m_defaultConfiguration.setUtteranceVolume(configuration.volume);
-    m_needsConfigStoreUpdate |= m_defaultConfiguration.setUtteranceRate(configuration.rate);
+    m_needsConfigStoreUpdate |= m_defaultConfiguration.setVolume(configuration.volume);
+    m_needsConfigStoreUpdate |= m_defaultConfiguration.setRate(configuration.rate);
     m_needsConfigStoreUpdate |= m_defaultConfiguration.setPitch(configuration.pitch);
 
     TTSLOG_INFO("Default config updated, endPoint=%s, secureEndPoint=%s, lang=%s, voice=%s, vol=%lf, rate=%lf, pitch=%lf",
@@ -243,122 +229,67 @@ TTS_Error TTSManager::setDeviceConfiguration(WPEFramework::Exchange::ITextToSpee
             m_defaultConfiguration.secureEndPoint().c_str(),
             m_defaultConfiguration.language().c_str(),
             m_defaultConfiguration.voice().c_str(),
-            m_defaultConfiguration.utteranceVolume(),
-            m_defaultConfiguration.utteranceRate(),
+            m_defaultConfiguration.volume(),
+            m_defaultConfiguration.rate(),
             m_defaultConfiguration.pitch());
 
     if(v !=  m_defaultConfiguration.voice())
         m_callback->onVoiceChanged(m_defaultConfiguration.voice());
+	
     //if any of the configuration attribute changes..config store gets updated
     if(m_needsConfigStoreUpdate)
     {
-        if(m_defaultConfiguration.isFallbackEnabled())
-        {
-            initiateDownload();
-        }
         m_defaultConfiguration.updateConfigStore();
         m_needsConfigStoreUpdate = false;
     }
     return TTS_OK;
 }
 
-TTS_Error TTSManager::setConfiguration(Configuration &configuration) {
-    /* This implementation needs to be removed once we move to device configuration */
-    std::string v = m_defaultConfiguration.voice();
-    
-    bool endpointUpdated = false;
-    endpointUpdated |= m_defaultConfiguration.setEndPoint(configuration.ttsEndPoint);
-    endpointUpdated |= m_defaultConfiguration.setSecureEndPoint(configuration.ttsEndPointSecured);
-
-    /* If new endpoint url provided is using localhost always use that endpoint for VG*/
-    if( m_defaultConfiguration.hasValidLocalEndpoint() && endpointUpdated ) {
-        string url = m_defaultConfiguration.secureEndPoint();
-        if((url.rfind(LOOPBACK_ENDPOINT,0) != std::string::npos)  || (url.rfind(LOCALHOST_ENDPOINT,0) != std::string::npos))
-            m_defaultConfiguration.setLocalEndPoint("");
-    }
-
-    bool languageUpdated = false;
-    /* Set default voice for the language only when voice is empty*/
-    if(!configuration.language.empty() && configuration.voice.empty()) {
-        std::vector<std::string> voices;
-        listVoices(configuration.language, voices);
-        if(voices.empty()) {
-            TTSLOG_WARNING("voice is empty and no voices are defined for the specified language ('%s')!!!", configuration.language.c_str());
-            return TTS_FAIL;
-        }
-        else {
-            m_needsConfigStoreUpdate |= m_defaultConfiguration.setVoice(voices.front());
-            languageUpdated = m_defaultConfiguration.setLanguage(configuration.language);
-            m_needsConfigStoreUpdate |= languageUpdated;
-        }
-    }
-    else {
-        m_needsConfigStoreUpdate |= m_defaultConfiguration.setVoice(configuration.voice);
-        languageUpdated = m_defaultConfiguration.setLanguage(configuration.language);
-        m_needsConfigStoreUpdate |= languageUpdated;
-    }
-
-
-    if( m_defaultConfiguration.hasValidLocalEndpoint() && languageUpdated ) {
-        std::vector<std::string> localVoices;
-        listLocalVoices(m_defaultConfiguration.language(),localVoices);
-        if(localVoices.empty()) {
-            TTSLOG_WARNING("Local Voice is empty and no voices are defined for the specified language ('%s')!!!", m_defaultConfiguration.language().c_str());
-            return TTS_FAIL;
-        } else {
-            m_defaultConfiguration.setLocalVoice(localVoices.front());
-        }
-     }
-
-    m_needsConfigStoreUpdate |= m_defaultConfiguration.setVolume(configuration.volume);
-    m_needsConfigStoreUpdate |= m_defaultConfiguration.setRate(configuration.rate);
-    m_needsConfigStoreUpdate |= m_defaultConfiguration.setSpeechRate(configuration.speechRate);
-
-    TTSLOG_INFO("Default config updated, endPoint=%s, secureEndPoint=%s, lang=%s, voice=%s, vol=%lf, rate=%u ,speechrate=%s",
-            m_defaultConfiguration.endPoint().c_str(),
-            m_defaultConfiguration.secureEndPoint().c_str(),
-            m_defaultConfiguration.language().c_str(),
-            m_defaultConfiguration.voice().c_str(),
-            m_defaultConfiguration.volume(),
-            m_defaultConfiguration.rate(),
-            m_defaultConfiguration.speechRate().c_str());
-
-    if(v !=  m_defaultConfiguration.voice())
-        m_callback->onVoiceChanged(m_defaultConfiguration.voice());
-    //if any of the configuration attribute changes..config store gets updated
-    if(m_needsConfigStoreUpdate)
-    {
-        if(m_defaultConfiguration.isFallbackEnabled())
-        {
-            initiateDownload();
-        }
-        m_defaultConfiguration.updateConfigStore();
-        m_needsConfigStoreUpdate = false;
-    }
-    return TTS_OK;
-}
-
-TTS_Error TTSManager::setFallbackText(FallbackData &data)
+TTS_Error TTSManager::setProviderConfiguration(
+    const std::string& config)
 {
-    m_needsConfigStoreUpdate |= m_defaultConfiguration.setFallBackText(data);
+    if (!m_provider)
+    {
+        TTSLOG_ERROR(
+            "Provider not initialized");
+
+        return TTS_FAIL;
+    }
+
+    auto status =
+        m_provider->configure(config);
+
+    if (status != rdk::tts::ProviderStatus::Ok)
+    {
+        TTSLOG_ERROR(
+            "Provider configuration failed");
+        m_providerReady = false;
+        return TTS_FAIL;
+    }
+
+    status = m_provider->open();
+
+    if (status != rdk::tts::ProviderStatus::Ok)
+    {
+        TTSLOG_ERROR(
+            "Provider open failed");
+        m_providerReady = false;
+        return TTS_FAIL;
+    }
+    m_providerReady = true;
+    TTSLOG_INFO("Provider Library is configured and ready");
     return TTS_OK;
+}
+
+bool TTSManager::isProviderReady() const
+{
+    return m_provider &&
+           m_providerReady;
 }
 
 TTS_Error TTSManager::setPrimaryVolDuck(const uint8_t prim)
 {
     m_needsConfigStoreUpdate |= m_defaultConfiguration.setPrimVolDuck(prim);
-    return TTS_OK;
-}
-
-TTS_Error TTSManager::setAPIKey(string apikey)
-{
-    if(m_defaultConfiguration.setApiKey(apikey))
-    {
-       if(m_defaultConfiguration.isFallbackEnabled() && (m_defaultConfiguration.getFallbackPath()).empty())
-        {
-           m_needsConfigStoreUpdate = true;
-        }
-    }
     return TTS_OK;
 }
 
@@ -422,27 +353,12 @@ TTS_Error TTSManager::getDeviceConfiguration(WPEFramework::Exchange::ITextToSpee
     TTSLOG_TRACE("Getting Default Device Configuration");
 
     configuration.ttsEndPoint = m_defaultConfiguration.endPoint();
-    configuration.ttsEndPointSecured = m_defaultConfiguration.isRFCEnabled() ? m_defaultConfiguration.rfcEndPoint() : m_defaultConfiguration.secureEndPoint();
+    configuration.ttsEndPointSecured = m_defaultConfiguration.secureEndPoint();
     configuration.language = m_defaultConfiguration.language();
     configuration.voice = m_defaultConfiguration.voice();
-    configuration.volume = m_defaultConfiguration.utteranceVolume();
-    configuration.rate = m_defaultConfiguration.utteranceRate();
-    configuration.pitch = m_defaultConfiguration.pitch();
-
-    return TTS_OK;
-}
-
-TTS_Error TTSManager::getConfiguration(Configuration &configuration) {
-    /* This implementation needs to be removed once we move to device configuration */
-    TTSLOG_TRACE("Getting Default Configuration");
-
-    configuration.ttsEndPoint = m_defaultConfiguration.endPoint();
-    configuration.ttsEndPointSecured = m_defaultConfiguration.isRFCEnabled() ? m_defaultConfiguration.rfcEndPoint() : m_defaultConfiguration.secureEndPoint();
-    configuration.language = m_defaultConfiguration.language();
-    configuration.voice = m_defaultConfiguration.voice();
-    configuration.speechRate = m_defaultConfiguration.speechRate();
     configuration.volume = m_defaultConfiguration.volume();
     configuration.rate = m_defaultConfiguration.rate();
+    configuration.pitch = m_defaultConfiguration.pitch();
 
     return TTS_OK;
 }
@@ -450,8 +366,9 @@ TTS_Error TTSManager::getConfiguration(Configuration &configuration) {
 TTS_Error TTSManager::speak(int speechId, std::string callsign, std::string text) {
     TTSLOG_TRACE("Speak");
 
-    if(!m_defaultConfiguration.isValid()) {
-        TTSLOG_ERROR("Configuration is not set, can't speak");
+    if (!isProviderReady())
+    {
+        TTSLOG_ERROR("Provider is not configured");
         return TTS_INVALID_CONFIGURATION;
     }
     
@@ -479,12 +396,12 @@ TTS_Error TTSManager::speak(int speechId, std::string callsign, std::string text
 TTS_Error TTSManager::speakWithUtterance(int speechId, std::string callsign, const WPEFramework::Exchange::ITextToSpeech::SpeechUtterance &utterance, std::string text) {
     TTSLOG_TRACE("SpeakWithUtterance");
 
-    if(!m_defaultConfiguration.isValid()) {
-        TTSLOG_ERROR("Configuration is not set, can't speak");
+    if (!isProviderReady())
+    {
+        TTSLOG_ERROR("Provider is not configured");
         return TTS_INVALID_CONFIGURATION;
     }
-    
-    
+        
     if(text.empty() || text.find_first_not_of(' ') == std::string::npos) {
         TTSLOG_ERROR("Invalid Text Provided from app");
         return TTS_FAIL;

@@ -41,7 +41,7 @@ namespace TTS {
 
     constexpr double MIN_UTTERANCE_PITCH = 0.0;
     constexpr double MAX_UTTERANCE_PITCH = 2.0;
-
+    
     enum SpeechState {
         SPEECH_PENDING = 0,
         SPEECH_IN_PROGRESS,

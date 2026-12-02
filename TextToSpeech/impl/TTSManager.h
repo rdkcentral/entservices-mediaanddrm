@@ -1,48 +1,19 @@
-/*
- * If not stated otherwise in this file or this component's LICENSE file the
- * following copyright and licenses apply:
- *
- * Copyright 2020 RDK Management
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 #ifndef _TTS_ENGINE_H_
 #define _TTS_ENGINE_H_
 
 #include "TTSCommon.h"
 #include "TTSSpeaker.h"
 #include "TTSConfiguration.h"
-#include "TTSDownloader.h"
+#include <ITTSProvider.h>
+
 #include <interfaces/ITextToSpeech.h>
 
 #include <vector>
 
+typedef rdk::tts::ITTSProvider* (*CreateProviderFn)();
+typedef void (*DestroyProviderFn)(rdk::tts::ITTSProvider*);
+
 namespace TTS {
-
-struct Configuration {
-    Configuration() : volume(0), rate(0) {};
-    ~Configuration() {}
-
-    std::string ttsEndPoint;
-    std::string ttsEndPointSecured;
-    std::string ttsEndPointLocal;
-    std::string language;
-    std::string voice;
-    std::string speechRate;
-    double volume;
-    uint8_t rate;
-};
 
 class TTSEventCallback {
 public:
@@ -72,18 +43,15 @@ public:
     // TTS Global APIs
     TTS_Error enableTTS(bool enable);
     bool isTTSEnabled();
-    void initiateDownload();
+	bool loadProvider();
+	bool isProviderReady() const;
+	
     TTS_Error getVoices(std::string language,std::vector<WPEFramework::Exchange::ITextToSpeech::VoiceInfo>& voices);
-    TTS_Error listVoices(std::string language, std::vector<std::string> &voices);
-    TTS_Error listLocalVoices(std::string language, std::vector<std::string> &voices);
-    TTS_Error setConfiguration(Configuration &configuration);
     TTS_Error setDeviceConfiguration(WPEFramework::Exchange::ITextToSpeech::DeviceConfiguration &configuration);
-    TTS_Error getConfiguration(Configuration &configuration);
     TTS_Error getDeviceConfiguration(WPEFramework::Exchange::ITextToSpeech::DeviceConfiguration &configuration);
-    TTS_Error setFallbackText(FallbackData &data);
     TTS_Error setPrimaryVolDuck(const uint8_t prim);
-    TTS_Error setAPIKey(string apikey);
     TTS_Error setACL(std::string method,std::string apps);
+	TTS_Error setProviderConfiguration(const std::string& config);
 
     //Access control
     bool setAccessList(const string &key,const string &value);
@@ -115,9 +83,12 @@ public:
 private:
     TTSConfiguration m_defaultConfiguration;
     TTSEventCallback *m_callback;
+	void* m_providerLibrary;
+	rdk::tts::ITTSProvider* m_provider;
+	DestroyProviderFn m_destroyProvider;
+	bool m_providerReady;
     TTSSpeaker *m_speaker;
     bool m_needsConfigStoreUpdate;
-    TTSDownloader *m_downloader;
     std::map<std::string,std::string> m_accessControlList;
 };
 

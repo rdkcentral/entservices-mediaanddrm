@@ -119,6 +119,7 @@ namespace Plugin {
         virtual Core::hresult Speak(const string callsign, const string text, uint32_t &speechid/* @out */, Exchange::ITextToSpeech::TTSErrorDetail &status/* @out */) override;
         virtual Core::hresult SetDeviceConfiguration(const Exchange::ITextToSpeech::DeviceConfiguration& config) override;
         virtual Core::hresult SpeakWithUtterance(const string& callsign, const SpeechUtterance& utterance, const string& text, uint32_t& speechid /* @out */, Exchange::ITextToSpeech::TTSErrorDetail& status /* @out */) override;
+        virtual Core::hresult SetProviderConfiguration(const string& providerConfig) override;
         virtual Core::hresult GetDeviceConfiguration(Exchange::ITextToSpeech::DeviceConfiguration &exchangeDeviceConfig/* @out */) const override;
         virtual Core::hresult GetInterfaceVersion(uint32_t& version /* @out */) const override;
         virtual Core::hresult GetCapability(Capability capability, bool& hasCapability /* @out */) const override;

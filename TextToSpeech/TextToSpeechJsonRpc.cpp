@@ -335,7 +335,7 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
         return Core::ERROR_NONE;
     }
 
-    uint32_t TextToSpeech::SetDeviceConfiguration(const JsonObject& parameters, JsonObject& response)
+      uint32_t TextToSpeech::SetDeviceConfiguration(const JsonObject& parameters, JsonObject& response)
     {
         if(_tts) {
             Exchange::ITextToSpeech::TTSErrorDetail status = Exchange::ITextToSpeech::TTSErrorDetail::TTS_FAIL;
@@ -365,6 +365,25 @@ uint32_t TextToSpeech::SetACL(const JsonObject& parameters, JsonObject& response
             if(!InputValidation::Instance().validate("double_str", proxyPitch))
                 goto config_failure;
             config.pitch = std::stod(proxyPitch);
+			
+	    if(parameters.HasLabel("primvolduckpercent")) {
+                std::string primVolDuckProxy = GET_STR(parameters, "primvolduckpercent", "-1");
+                if(!InputValidation::Instance().validate("primvolduckpercent", primVolDuckProxy))
+                    goto config_failure;
+
+                int8_t primVolDuck = (int8_t) std::stoi(primVolDuckProxy);
+                if(Core::ERROR_NONE != _tts->SetPrimaryVolDuck(primVolDuck))
+                    goto config_failure;
+            }
+			
+	    if(parameters.HasLabel("providerconfig")) {
+		const std::string providerConfig = GET_STR(parameters,"providerconfig","");
+		if (providerConfig.empty())
+                    goto config_failure;
+		if(Core::ERROR_NONE != _tts->SetProviderConfiguration(providerConfig))
+                    goto config_failure;
+				
+	    }
 
             if(_tts->SetDeviceConfiguration(config) == Core::ERROR_NONE) {
                 status = Exchange::ITextToSpeech::TTSErrorDetail::TTS_OK;
