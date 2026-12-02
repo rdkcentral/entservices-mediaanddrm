@@ -55,7 +55,7 @@ bool TTSManager::loadProvider()
 {
     m_providerLibrary =
         dlopen(
-            "/opt/vihaan/libtts_provider_xfinityos.so",
+            "/usr/lib/libtts_provider_xfinityos.so",
             RTLD_NOW);
 
     if (!m_providerLibrary)
