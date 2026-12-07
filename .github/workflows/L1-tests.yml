@@ -122,7 +122,7 @@ jobs:
         with:
           repository: rdkcentral/entservices-testframework
           path: entservices-testframework
-          ref: 2.1.7
+          ref: d00c3a2000d6f9e2eacf1da3b1cb499ab938f696
 
       - name: Checkout entservices-mediaanddrm
         if: ${{ inputs.caller_source == 'local' }}
