@@ -164,11 +164,11 @@ namespace Plugin {
             std::vector<std::string> localVoices;
             _ttsManager->listLocalVoices(ttsConfig->language(), localVoices);
             if(localVoices.empty()) {
-              TTSLOG_WARNING("Local Voice is empty and no voices are defined for the specified language ('%s')!!!", ttsConfig->language().c_str());
-              return TTS::TTS_FAIL;
-            } else {
-              ttsConfig->setLocalVoice(localVoices.front());
+              TTSLOG_ERROR("Local Voice is empty and no voices are defined for the specified language ('%s')!!! setting first voice %s as temporary",\
+                 ttsConfig->language().c_str(), localVoices.front().c_str());
+            /*setttsconfiguration will be invoked immediately after this so valid local voice will be updated during setttsconfiguration*/
             }
+            ttsConfig->setLocalVoice(localVoices.front());
         }
 
         _ttsManager->enableTTS(ttsConfig->enabled());
