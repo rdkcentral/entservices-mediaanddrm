@@ -17,6 +17,7 @@
  * limitations under the License.
  */
 
+
 #include "TTSSpeaker.h"
 #include "TTSURLConstructer.h"
 #include "NetworkStatusObserver.h"
@@ -31,7 +32,7 @@
 
 namespace TTS {
 
-std::map<std::string, std::string> TTSConfiguration::m_others;
+std::map<std::string, std::vector<std::string>> TTSConfiguration::m_others;
 
 TTSConfiguration::TTSConfiguration() :
     m_ttsEndPoint(""),
@@ -45,10 +46,14 @@ TTSConfiguration::TTSConfiguration() :
     m_voice(""),
     m_localVoice(""),
     m_volume(MAX_VOLUME),
+    m_pitch(TTS::DEFAULT_UTTERANCE_PITCH),
     m_rate(DEFAULT_RATE),
+    m_utteranceVolume(TTS::DEFAULT_UTTERANCE_VOLUME),
+    m_utteranceRate(TTS::DEFAULT_UTTERANCE_RATE),
     m_primVolDuck(25),
     m_preemptiveSpeaking(true),
     m_enabled(false),
+    m_ttsRFCEnabled(false),
     m_fallbackenabled(false),
     m_validLocalEndpoint(false) { }
 
@@ -70,12 +75,16 @@ TTSConfiguration::TTSConfiguration(TTSConfiguration &config)
     m_rate = config.m_rate;
     m_primVolDuck = config.m_primVolDuck;
     m_enabled = config.m_enabled;
+    m_ttsRFCEnabled = config.m_ttsRFCEnabled;
     m_validLocalEndpoint = config.m_validLocalEndpoint;
     m_preemptiveSpeaking = config.m_preemptiveSpeaking;
     m_data.scenario = config.m_data.scenario;
     m_data.value = config.m_data.value;
     m_data.path = config.m_data.path;
     m_fallbackenabled = config.m_fallbackenabled;
+    m_ttsRFCEndpoint = config.m_ttsRFCEndpoint;
+    m_pitch = config.m_pitch;
+    m_localVoice = config.m_localVoice;
 }
 TTSConfiguration& TTSConfiguration::operator = (const TTSConfiguration &config)
 {
@@ -93,6 +102,7 @@ TTSConfiguration& TTSConfiguration::operator = (const TTSConfiguration &config)
     m_rate = config.m_rate;
     m_primVolDuck = config.m_primVolDuck;
     m_enabled = config.m_enabled;
+    m_ttsRFCEnabled =  config.m_ttsRFCEnabled;
     m_validLocalEndpoint = config.m_validLocalEndpoint;
     m_preemptiveSpeaking = config.m_preemptiveSpeaking;
     m_data.scenario = config.m_data.scenario;
@@ -122,6 +132,26 @@ bool TTSConfiguration::setSecureEndPoint(const std::string endpoint) {
     return false;
 }
 
+bool TTSConfiguration::setRFCEndPoint(const std::string endpoint) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if(!endpoint.empty() && endpoint.find_first_not_of(' ') != std::string::npos) {
+        m_ttsRFCEnabled = true;
+        setEndpointType("TTS2");
+        UPDATE_AND_RETURN(m_ttsRFCEndpoint, endpoint);
+    } else {
+        m_ttsRFCEnabled = false;
+         if (!apiKey().empty()) {
+            setEndpointType("TTS1");
+        }
+        TTSLOG_VERBOSE("Invalid RFC TTSEndPoint input \"%s\"", endpoint.c_str());
+    }
+    return false;
+}
+
+bool TTSConfiguration::isRFCEnabled() {
+    return m_ttsRFCEnabled;
+}
+
 bool TTSConfiguration::setLocalEndPoint(const std::string endpoint) {
     if(!endpoint.empty() && endpoint.find_first_not_of(' ') != std::string::npos) {
         m_validLocalEndpoint = true;
@@ -144,7 +174,7 @@ bool TTSConfiguration::setApiKey(const std::string apikey) {
 }
 
 bool TTSConfiguration::setEndpointType(const std::string type) {
-    if(!type.empty())
+    if(!type.empty() &&  type.find_first_not_of(' ') != std::string::npos)
     {
         UPDATE_AND_RETURN(m_endpointType, type);
     }
@@ -154,7 +184,7 @@ bool TTSConfiguration::setEndpointType(const std::string type) {
 }
 
 bool TTSConfiguration::setSpeechRate(const std::string rate) {
-    if(!rate.empty())
+    if(!rate.empty() && rate.find_first_not_of(' ') != std::string::npos)
     {
         UPDATE_AND_RETURN(m_speechRate, rate);
     }
@@ -201,6 +231,26 @@ bool TTSConfiguration::setVolume(const double volume) {
     return false;
 }
 
+bool TTSConfiguration::setUtteranceVolume(const double volume) {
+    if(volume == TTS::UNSPECIFIED_UTTERANCE_VOLUME || (volume >= TTS::MIN_UTTERANCE_VOLUME && volume <= TTS::MAX_UTTERANCE_VOLUME))
+    {
+        UPDATE_AND_RETURN(m_utteranceVolume, volume);    
+    }
+    else
+        TTSLOG_VERBOSE("Invalid Utterance Volume input \"%lf\"", volume);
+    return false;
+}
+
+bool TTSConfiguration::setPitch(const double pitch) {
+    if((pitch == TTS::UNSPECIFIED_UTTERANCE_PITCH) || (pitch >= TTS::MIN_UTTERANCE_PITCH && pitch <= TTS::MAX_UTTERANCE_PITCH))
+    {
+        UPDATE_AND_RETURN(m_pitch, pitch);    
+    }
+    else
+        TTSLOG_VERBOSE("Invalid pitch input \"%lf\"", pitch);
+    return false;
+}
+
 bool TTSConfiguration::setRate(const uint8_t rate) {
     if(rate >= 1 && rate <= 100)
     {
@@ -208,6 +258,16 @@ bool TTSConfiguration::setRate(const uint8_t rate) {
     }
     else
         TTSLOG_VERBOSE("Invalid Rate input \"%u\"", rate);
+    return false;
+}
+
+bool TTSConfiguration::setUtteranceRate(const double rate) {
+    if(rate == TTS::UNSPECIFIED_UTTERANCE_RATE || (rate >= TTS::MIN_UTTERANCE_RATE && rate <= TTS::MAX_UTTERANCE_RATE))
+    {
+        UPDATE_AND_RETURN(m_utteranceRate, rate);    
+    }
+    else
+        TTSLOG_VERBOSE("Invalid Utterance Rate input \"%lf\"", rate);
     return false;
 }
 
@@ -256,8 +316,9 @@ const std::string TTSConfiguration::voice() {
     else {
         std::string key = std::string("voice_for_") + m_language;
         auto it = m_others.find(key);
-        if(it != m_others.end())
-            str = it->second;
+        if ((it != m_others.end()) && !it->second.empty()) {
+            str = it->second[0];
+        }
         return str;
     }
 }
@@ -270,8 +331,9 @@ const std::string TTSConfiguration::localVoice() {
     else {
         std::string key = std::string("voice_for_local_") + m_language;
         auto it = m_others.find(key);
-        if(it != m_others.end())
-            str = it->second;
+        if ((it != m_others.end()) && !it->second.empty()) {
+            str = it->second[0];
+        }
         return str;
     }
 }
@@ -289,9 +351,9 @@ bool TTSConfiguration::updateWith(TTSConfiguration &nConfig) {
 }
 
 bool TTSConfiguration::isValid() {
-    if((m_ttsEndPoint.empty() && m_ttsEndPointSecured.empty())) {
-        TTSLOG_ERROR("TTSEndPointEmpty=%d, TTSSecuredEndPointEmpty=%d",
-                m_ttsEndPoint.empty(), m_ttsEndPointSecured.empty());
+    if((m_ttsEndPoint.empty() && m_ttsEndPointSecured.empty() && m_ttsRFCEndpoint.empty())) {
+        TTSLOG_ERROR("TTSEndPointEmpty=%d, TTSSecuredEndPointEmpty=%d , TTSRFCEndpoint=%d",
+                m_ttsEndPoint.empty(), m_ttsEndPointSecured.empty(), m_ttsRFCEndpoint.empty());
         return false;
     }
     return true;
@@ -386,13 +448,18 @@ TTSSpeaker::~TTSSpeaker() {
 
     if(m_gstThread) {
         m_gstThread->join();
+		delete m_gstThread;
         m_gstThread = NULL;
     }
 
     if(g_main_loop_is_running(m_main_loop))
         g_main_loop_quit(m_main_loop);
-    g_thread_join(m_main_loop_thread);
-    m_main_loop_thread = nullptr;
+
+    if (m_main_loop_thread) {
+        g_thread_join(m_main_loop_thread);
+        g_thread_unref(m_main_loop_thread);
+        m_main_loop_thread = nullptr;
+    }
 }
 
 PipelineType TTSSpeaker::getPipelineType() {
@@ -413,9 +480,17 @@ int TTSSpeaker::speak(TTSSpeakerClient *client, uint32_t id, std::string callsig
     if(client->configuration()->isPreemptive())
         reset();
 
-    SpeechData data(client, id, callsign, text, secure,primVolDuck);
+    SpeechData data(client, id, callsign, text, secure, primVolDuck);
     queueData(data);
 
+    return 0;
+}
+
+int TTSSpeaker::speakWithUtterance(TTSSpeakerClient *client, uint32_t id, std::string callsign, std::string text, WPEFramework::Exchange::ITextToSpeech::SpeechUtterance utterance, int8_t primVolDuck) {
+    TTSLOG_TRACE("id=%d, text=\"%s\"", id, text.c_str());
+    SpeechData data(client, id, callsign, text, primVolDuck, utterance);
+    
+    queueData(data);
     return 0;
 }
 
@@ -611,7 +686,7 @@ void TTSSpeaker::createPipeline(PipelineType type) {
     }
 
     std::string tts_url =
-        !m_defaultConfig.secureEndPoint().empty() ? m_defaultConfig.secureEndPoint() : m_defaultConfig.endPoint();
+        !m_defaultConfig.secureEndPoint().empty() ? m_defaultConfig.secureEndPoint() : m_defaultConfig.rfcEndPoint();
     if(!tts_url.empty()) {
         if(!m_defaultConfig.voice().empty()) {
             tts_url.append("voice=");
@@ -642,7 +717,7 @@ void TTSSpeaker::createPipeline(PipelineType type) {
         }
 
         if(m_pcmAudioEnabled) {
-            //Raw PCM audio does not work with souphhtpsrc on Amlogic alsaasink
+            //Raw PCM audio does not work with souphhtpsrc on alsaasink
             m_source = gst_element_factory_make("httpsrc", NULL);
         } else {
             m_source = gst_element_factory_make("souphttpsrc", NULL);
@@ -673,11 +748,20 @@ void TTSSpeaker::createPipeline(PipelineType type) {
             TTSLOG_ERROR( "Unable to create capsfilter for PCM audio.");
             return;
         }
-        result = systemAudioGeneratePipeline(m_pipeline,m_source,capsfilter,&m_audioSink,&m_audioVolume,AudioType::PCM,APP,HTTPSRC,false);
+#ifndef UNIT_TESTING
+            result = systemAudioGeneratePipeline(m_pipeline,m_source,capsfilter,&m_audioSink,&m_audioVolume,AudioType::PCM,APP,HTTPSRC,false);
+#else
+            result = systemAudioGeneratePipeline(&m_pipeline,&m_source,capsfilter,&m_audioSink,&m_audioVolume,AudioType::PCM,APP,HTTPSRC,false);
+#endif
     }
     else
     {
+#ifndef UNIT_TESTING
         result = systemAudioGeneratePipeline(m_pipeline,m_source,NULL,&m_audioSink,&m_audioVolume,AudioType::MP3,APP,HTTPSRC,false);
+#else
+        result = systemAudioGeneratePipeline(&m_pipeline,&m_source,NULL,&m_audioSink,&m_audioVolume,AudioType::MP3,APP,HTTPSRC,false);
+#endif
+
     }
        
     if(!result) {
@@ -739,6 +823,9 @@ void TTSSpeaker::destroyPipeline() {
 
     m_busWatch = 0;
     m_pipeline = NULL;
+	m_source = NULL;
+    m_audioSink = NULL;
+    m_audioVolume = NULL;
     m_pipelineConstructionFailures = 0;
     m_condition.notify_one();
 }
@@ -813,7 +900,13 @@ std::string TTSSpeaker::constructURL(TTSConfiguration &config, SpeechData &d) {
     }
 
     TTSURLConstructer urlConstructor;
-    std::string tts_request = urlConstructor.constructURL(m_defaultConfig, d.text, false, shouldUseLocalEndpoint());
+    std::string tts_request;
+    if (d.hasUtterance) {
+        tts_request = urlConstructor.constructURL(m_defaultConfig, d.text, false, shouldUseLocalEndpoint(), d.utterance);
+    }
+    else {
+        tts_request = urlConstructor.constructURL(m_defaultConfig, d.text, false, shouldUseLocalEndpoint());
+    }
     if(m_defaultConfig.hasValidLocalEndpoint()) {
        PipelineType pipelineType = getUrlPipelineType(tts_request);
        if(pipelineType != m_pipelinetype) {
@@ -825,7 +918,10 @@ std::string TTSSpeaker::constructURL(TTSConfiguration &config, SpeechData &d) {
           TTSLOG_INFO("re-use existing pipeline.");
        }
     }
+#if TTS_TEXT_LOG
+    /* This log should not be present in prod build */
     TTSLOG_WARNING("Constructed final URL is %s", tts_request.c_str());
+#endif
     return tts_request;
 }
 
@@ -843,8 +939,13 @@ void TTSSpeaker::play(string url, SpeechData &data, bool authrequired, string to
         }
     }
 
-    // PCM Sink seems to be accepting volume change before PLAYING state
-    g_object_set(G_OBJECT(m_audioVolume), "volume", (double) (data.client->configuration()->volume() / MAX_VOLUME), NULL);
+    if(data.hasUtterance && (data.utterance.volume != TTS::UNSPECIFIED_UTTERANCE_VOLUME)) {
+        g_object_set(G_OBJECT(m_audioVolume), "volume", (double) (data.utterance.volume), NULL);
+    }
+    else{
+        // PCM Sink seems to be accepting volume change before PLAYING state
+        g_object_set(G_OBJECT(m_audioVolume), "volume", (double) (data.client->configuration()->volume() / MAX_VOLUME), NULL);
+    }
 
     gst_element_set_state(m_pipeline, GST_STATE_PLAYING);
 
@@ -872,8 +973,18 @@ void TTSSpeaker::speakText(TTSConfiguration &config, SpeechData &data) {
         bool authrequired = (config.endPointType().compare("TTS2") == 0);
         if(authrequired) 
             token = WPEFramework::Plugin::TTS::SatToken::getInstance(config.satPluginCallsign())->getSAT();
-        
-        play(constructURL(config, data),data,authrequired,token);
+       
+        std::string url = constructURL(config, data);
+        // Pipeline may have been destroyed inside constructURL()
+        if (!m_pipeline || !m_source || !m_audioVolume) {
+            TTSLOG_WARNING("Pipeline became invalid during URL construction");
+            m_pipelineError = true;
+            return;
+        }
+        if (m_flushed) {
+            return;
+        }
+        play(url,data,authrequired,token);
 
     } else {
         TTSLOG_WARNING("m_pipeline=%p, m_pipelineError=%d", m_pipeline, m_pipelineError);
@@ -973,111 +1084,84 @@ void TTSSpeaker::GStreamerThreadFunc(void *ctx) {
 
     //     // stop the pipeline until the next tts string...
     //     speaker->resetPipeline();
-    // }
+            // EXPERIMENT: Avoid unnecessary primary-audio restoration
+        // between consecutive TTS utterances.
 
-    // speaker->destroyPipeline();
-    // Capture the speech outcome before setSpeakingState(false)
-// clears m_flushed.
-    const bool wasInterrupted = speaker->m_flushed;
+        // Capture the outcome before setSpeakingState(false)
+        // clears m_flushed.
+        const bool wasInterrupted = speaker->m_flushed;
 
-    const bool hadPlaybackError =
-        speaker->m_networkError ||
-        !speaker->m_pipeline ||
-        speaker->m_pipelineError;
+        const bool hadPlaybackError =
+            speaker->m_networkError ||
+            !speaker->m_pipeline ||
+            speaker->m_pipelineError;
 
-    // Inform the client about the completed speech request.
-    if(wasInterrupted)
-    {
-        TTSLOG_WARNING(
-            "TTS_DUCK_TEST: Speech %u interrupted",
-            data.id
-        );
-
-        data.client->interrupted(
-            data.id,
-            data.callsign
-        );
-    }
-    else if(speaker->m_networkError)
-    {
-        data.client->networkerror(
-            data.id,
-            data.callsign
-        );
-    }
-    else if(hadPlaybackError)
-    {
-        data.client->playbackerror(
-            data.id,
-            data.callsign
-        );
-    }
-    else
-    {
-        TTSLOG_WARNING(
-            "TTS_DUCK_TEST: Speech %u completed, restoring primary",
-            data.id
-        );
-
-        systemAudioChangePrimaryVol(
-            MIXGAIN_PRIM,
-            100
-        );
-
-        data.client->spoke(
-            data.id,
-            data.callsign,
-            data.text
-        );
-    }
-
-    speaker->setSpeakingState(false);
-
-    // Reset the old TTS pipeline.
-    speaker->resetPipeline();
-
-    // Restore immediately for errors.
-    // For interruptions, wait briefly for replacement speech.
-    if(wasInterrupted && !hadPlaybackError)
-    {
-        bool replacementPending = false;
-
+        // Preserve the existing client notifications.
+        if(wasInterrupted)
         {
-            std::unique_lock<std::mutex> lock(
-                speaker->m_queueMutex
+            TTSLOG_WARNING(
+                "TTS_DUCK_TEST: Speech %u interrupted",
+                data.id
             );
 
-            replacementPending =
+            data.client->interrupted(data.id, data.callsign);
+        }
+        else if(speaker->m_networkError)
+        {
+            data.client->networkerror(data.id, data.callsign);
+        }
+        else if(hadPlaybackError)
+        {
+            data.client->playbackerror(data.id, data.callsign);
+        }
+        else
+        {
+            // Normal speech completion: restore immediately.
+            TTSLOG_WARNING(
+                "TTS_DUCK_TEST: Speech %u completed, restoring primary",
+                data.id
+            );
+
+            systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
+
+            data.client->spoke(
+                data.id,
+                data.callsign,
+                data.text
+            );
+        }
+
+        speaker->setSpeakingState(false);
+
+        // Preserve the existing pipeline reset behavior.
+        speaker->resetPipeline();
+
+        if(wasInterrupted && !hadPlaybackError)
+        {
+            bool replacementPending = false;
+
+            {
+                std::unique_lock<std::mutex> lock(
+                    speaker->m_queueMutex
+                );
+
+                // Preemptive speech can cancel the current utterance
+                // before the replacement enters the queue.
                 speaker->m_condition.wait_for(
                     lock,
                     std::chrono::milliseconds(100),
                     [speaker]()
                     {
                         return !speaker->m_queue.empty() ||
-                            !speaker->m_runThread ||
-                            speaker->needsPipelineUpdate();
+                               !speaker->m_runThread;
                     }
                 );
 
-            // Check whether the wakeup actually represents
-            // a queued replacement speech.
-            replacementPending =
-                !speaker->m_queue.empty();
-
-            if(!replacementPending)
-            {
-                TTSLOG_WARNING(
-                    "TTS_DUCK_TEST: No replacement for speech %u. "
-                    "Restoring primary volume",
-                    data.id
-                );
-
-                systemAudioChangePrimaryVol(
-                    MIXGAIN_PRIM,
-                    100
-                );
+                replacementPending = !speaker->m_queue.empty();
             }
-            else
+
+            // Queue mutex is released before calling the audio HAL.
+            if(replacementPending)
             {
                 TTSLOG_WARNING(
                     "TTS_DUCK_TEST: Replacement queued after speech %u. "
@@ -1085,28 +1169,31 @@ void TTSSpeaker::GStreamerThreadFunc(void *ctx) {
                     data.id
                 );
             }
+            else
+            {
+                TTSLOG_WARNING(
+                    "TTS_DUCK_TEST: No replacement for speech %u. "
+                    "Restoring primary volume",
+                    data.id
+                );
+
+                systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
+            }
+        }
+        else if(hadPlaybackError)
+        {
+            // Restore primary audio on playback/network errors.
+            TTSLOG_WARNING(
+                "TTS_DUCK_TEST: Playback error for speech %u. "
+                "Restoring primary volume",
+                data.id
+            );
+
+            systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
         }
     }
-    else if(wasInterrupted && hadPlaybackError)
-    {
-        TTSLOG_WARNING(
-            "TTS_DUCK_TEST: Speech %u interrupted with error. "
-            "Restoring primary volume",
-            data.id
-        );
 
-        systemAudioChangePrimaryVol(
-            MIXGAIN_PRIM,
-            100
-        );
-    }
-    else if(hadPlaybackError)
-    {
-        systemAudioChangePrimaryVol(
-            MIXGAIN_PRIM,
-            100
-        );
-    }
+    speaker->destroyPipeline();
 }
 
 int TTSSpeaker::GstBusCallback(GstBus *, GstMessage *message, gpointer data) {
