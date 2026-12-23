@@ -583,6 +583,12 @@ namespace Plugin {
         return ++counter;
     }
 
+    Core::hresult TextToSpeechImplementation::SetProviderConfiguration(
+    const string& providerConfig)
+    {
+        return (Core::ERROR_GENERAL);
+    }
+
     Core::hresult TextToSpeechImplementation::Speak(const string callsign, const string text, uint32_t &speechid, Exchange::ITextToSpeech::TTSErrorDetail &ttsStatus)
     {
         CHECK_TTS_MANAGER_RETURN_ON_FAIL();
