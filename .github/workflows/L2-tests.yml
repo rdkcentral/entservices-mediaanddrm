@@ -115,7 +115,7 @@ jobs:
         with:
           repository: rdkcentral/entservices-testframework
           path: entservices-testframework
-          ref: develop
+          ref: fb8d7c77c9c23b6ebedc115891c796ed8987f850
 
       - name: Checkout googletest
         if: steps.cache.outputs.cache-hit != 'true'
@@ -169,7 +169,7 @@ jobs:
         with:
           repository: rdkcentral/networkmanager
           path: networkmanager
-          ref: 3002691d98a8168902b0dc8dd0d145a373eeb869
+          ref: develop
 
       - name: Checkout entservices-apis
         uses: actions/checkout@v3
