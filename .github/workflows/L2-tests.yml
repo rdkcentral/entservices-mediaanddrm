@@ -169,7 +169,7 @@ jobs:
         with:
           repository: rdkcentral/networkmanager
           path: networkmanager
-          ref: develop
+          ref: 3002691d98a8168902b0dc8dd0d145a373eeb869
 
       - name: Checkout entservices-apis
         uses: actions/checkout@v3
