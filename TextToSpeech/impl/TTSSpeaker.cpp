@@ -17,6 +17,7 @@
  * limitations under the License.
  */
 
+
 #include "TTSSpeaker.h"
 #include "TTSURLConstructer.h"
 #include "NetworkStatusObserver.h"
@@ -1064,25 +1065,132 @@ void TTSSpeaker::GStreamerThreadFunc(void *ctx) {
             speaker->speakText(*data.client->configuration(), data);
         }
 
-	// when not speaking, set primary mixgain back to default.
-	if(speaker->m_flushed || speaker->m_networkError || !speaker->m_pipeline || speaker->m_pipelineError) {
-           systemAudioChangePrimaryVol(MIXGAIN_PRIM,100);
-        }
-        // Inform the client after speaking
-        if(speaker->m_flushed)
+	// // when not speaking, set primary mixgain back to default.
+	// if(speaker->m_flushed || speaker->m_networkError || !speaker->m_pipeline || speaker->m_pipelineError) {
+    //        systemAudioChangePrimaryVol(MIXGAIN_PRIM,100);
+    //     }
+    //     // Inform the client after speaking
+    //     if(speaker->m_flushed)
+    //         data.client->interrupted(data.id, data.callsign);
+    //     else if(speaker->m_networkError)
+    //         data.client->networkerror(data.id, data.callsign);
+    //     else if(!speaker->m_pipeline || speaker->m_pipelineError)
+    //         data.client->playbackerror(data.id, data.callsign);
+    //     else {
+    //         systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
+    //         data.client->spoke(data.id, data.callsign, data.text);
+	// }
+    //     speaker->setSpeakingState(false);
+
+    //     // stop the pipeline until the next tts string...
+    //     speaker->resetPipeline();
+            // EXPERIMENT: Avoid unnecessary primary-audio restoration
+        // between consecutive TTS utterances.
+
+        // Capture the outcome before setSpeakingState(false)
+        // clears m_flushed.
+        const bool wasInterrupted = speaker->m_flushed;
+
+        const bool hadPlaybackError =
+            speaker->m_networkError ||
+            !speaker->m_pipeline ||
+            speaker->m_pipelineError;
+
+        // Preserve the existing client notifications.
+        if(wasInterrupted)
+        {
+            TTSLOG_WARNING(
+                "TTS_DUCK_TEST: Speech %u interrupted",
+                data.id
+            );
+
             data.client->interrupted(data.id, data.callsign);
+        }
         else if(speaker->m_networkError)
+        {
             data.client->networkerror(data.id, data.callsign);
-        else if(!speaker->m_pipeline || speaker->m_pipelineError)
+        }
+        else if(hadPlaybackError)
+        {
             data.client->playbackerror(data.id, data.callsign);
-        else {
+        }
+        else
+        {
+            // Normal speech completion: restore immediately.
+            TTSLOG_WARNING(
+                "TTS_DUCK_TEST: Speech %u completed, restoring primary",
+                data.id
+            );
+
             systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
-            data.client->spoke(data.id, data.callsign, data.text);
-	}
+
+            data.client->spoke(
+                data.id,
+                data.callsign,
+                data.text
+            );
+        }
+
         speaker->setSpeakingState(false);
 
-        // stop the pipeline until the next tts string...
+        // Preserve the existing pipeline reset behavior.
         speaker->resetPipeline();
+
+        if(wasInterrupted && !hadPlaybackError)
+        {
+            bool replacementPending = false;
+
+            {
+                std::unique_lock<std::mutex> lock(
+                    speaker->m_queueMutex
+                );
+
+                // Preemptive speech can cancel the current utterance
+                // before the replacement enters the queue.
+                speaker->m_condition.wait_for(
+                    lock,
+                    std::chrono::milliseconds(100),
+                    [speaker]()
+                    {
+                        return !speaker->m_queue.empty() ||
+                               !speaker->m_runThread;
+                    }
+                );
+
+                replacementPending = !speaker->m_queue.empty();
+            }
+
+            // Queue mutex is released before calling the audio HAL.
+            if(replacementPending)
+            {
+                TTSLOG_WARNING(
+                    "TTS_DUCK_TEST: Replacement queued after speech %u. "
+                    "Keeping primary audio ducked",
+                    data.id
+                );
+            }
+            else
+            {
+                TTSLOG_WARNING(
+                    "TTS_DUCK_TEST: No replacement for speech %u. "
+                    "Restoring primary volume",
+                    data.id
+                );
+
+                systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
+            }
+        }
+        else if(hadPlaybackError)
+        {
+            // Restore primary audio on playback/network errors.
+            TTSLOG_WARNING(
+                "TTS_DUCK_TEST: Playback error for speech %u. "
+                "Restoring primary volume",
+                data.id
+            );
+
+            systemAudioChangePrimaryVol(MIXGAIN_PRIM, 100);
+        }
     }
 
     speaker->destroyPipeline();
